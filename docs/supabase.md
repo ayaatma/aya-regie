@@ -10,7 +10,7 @@ chaque réglage et ce qu'il apporte. Le parcours d'installation, dans l'ordre, e
 - **Les règles d'accès vivent dans la base** (Row Level Security) : même quelqu'un qui appelle
   l'API directement, sans passer par l'interface, ne lit que ce que ses droits permettent. La clé
   publique intégrée à l'application ne donne accès à rien par elle-même.
-- **Une offre gratuite suffisante** pour un événement de plusieurs centaines de personnes.
+- **Une offre gratuite suffisante** pour un événement d’environ 300 bénévoles et Staff.
 - **Pas de serveur à maintenir** : pas de mise à jour système, pas de certificat à renouveler.
 - **Postgres standard** : les données peuvent être exportées et réinstallées ailleurs.
 

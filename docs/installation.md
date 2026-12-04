@@ -81,8 +81,8 @@ Notez ensuite, dans **Project Settings** :
 toutes les règles de sécurité. Les fonctions serveur la reçoivent de Supabase sans que vous ayez
 à la copier.
 
-> **Offre gratuite** : elle suffit largement pour un événement de plusieurs centaines de
-> personnes. Deux limites à connaître (vérifiez les valeurs actuelles sur la page des tarifs de
+> **Offre gratuite** : elle suffit pour un événement d’environ 300 bénévoles et
+> Staff. Deux limites à connaître (vérifiez les valeurs actuelles sur la page des tarifs de
 > Supabase) : un projet gratuit sans aucune activité pendant une semaine est mis en pause et se
 > relance depuis le tableau de bord, et l'offre gratuite n'a pas de restauration à un instant
 > donné. D'où l'étape 12.

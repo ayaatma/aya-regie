@@ -76,11 +76,11 @@ navigateur.
 
 | Brique | Rôle | Coût |
 |---|---|---|
-| [Supabase](https://supabase.com) | Base de données, comptes de la régie, photos, fonctions serveur, temps réel | Offre gratuite suffisante pour un événement de plusieurs centaines de personnes |
+| [Supabase](https://supabase.com) | Base de données, comptes de la régie, photos, fonctions serveur, temps réel | Offre gratuite suffisante pour un événement d’environ 300 bénévoles et Staff (le public, lui, n’est pas compté : il n’a pas de fiche) |
 | Un hébergement web statique | Sert l'application (des fichiers HTML et JavaScript) | Un hébergement mutualisé (OVH ou autre) ou un hébergeur statique gratuit |
 | Une boîte mail avec accès SMTP | Liens de connexion, mails de validation et de suivi | Souvent déjà incluse avec le nom de domaine |
 | *Facultatif* : Google Cloud | Lire un formulaire Google privé et les photos envoyées | Gratuit |
-| *Facultatif* : HelloAsso | Suivre les ventes de billets | Gratuit |
+| *Facultatif* : HelloAsso | Suivre les ventes de billets et afficher leur évolution en la comparant aux éditions précédentes | Gratuit |
 
 Le pas-à-pas complet : [docs/installation.md](docs/installation.md).
 
