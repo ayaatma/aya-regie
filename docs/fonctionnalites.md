@@ -118,6 +118,13 @@ d'envoi (envoyé, échoué et pourquoi, renvoyer).
   La note d'une ligne s'affiche sur la ligne. **Prévisionnels** : la référence peut être enregistrée
   sous un nom à tout moment (et l'est à chaque mise à jour depuis le tableur de la compta) ; l'onglet
   compare les références enregistrées, ligne par ligne, et le Budget peut lire l'une d'elles.
+  **Contrats artistes** : cession ou cachet, négociation, contrat, acompte, et les coûts autour
+  (transport, logement, location technique, accommodations spéciales) saisis sur la fiche de l'acte.
+  Chaque coût a une seule ligne dans le Budget pour tous les actes (« Transport des artistes »,
+  « Hébergement des artistes »…), liée aux contrats. Une pièce posée sur cette ligne indique son
+  acte ; la fiche de la ligne montre, acte par acte, le prévu du contrat et le facturé. Les lignes
+  par acte d'une version précédente sont proposées au regroupement (leurs pièces suivent avec leur
+  acte, leurs références s'ajoutent).
   En mode Loto Tekno, **Lots du loto** : parties, manches (quine, double quine, carton plein) avec
   leur budget en valeur de lots, articles achetés ou donnés, démarches auprès des donateurs.
   Un don se relie à sa démarche depuis la fiche de l'article (ou « + Créer la démarche ») ou par

@@ -9,7 +9,12 @@ import { useState, type ChangeEvent } from 'react';
 import { useLoadedPlan } from '../store/store.tsx';
 import { planPeople } from './links.ts';
 import {
+  actBilled,
   artistBudgetOf,
+  artistCost,
+  artistCostLine,
+  artistCostOfLine,
+  artistLineDetail,
   artistLineOf,
   artistTransport,
   artistCachetCost,
@@ -175,6 +180,13 @@ export function LineDrawer({ api, id, onClose, open }: DrawerProps) {
             </p>
           )}
           {l.perPerson != null && <PersonBudgetTable doc={doc} l={l} />}
+        </Section>
+      )}
+
+      {isC && artistCostOfLine(l) && (
+        <Section title="Par acte">
+          <p className="bud-faint">Le prévu vient des contrats (Contrats artistes) ; le facturé, des pièces de cette ligne qui indiquent leur acte.</p>
+          <ActTable rows={artistLineDetail(doc, facts, l)} onAct={(key) => open({ kind: 'artist', id: key })} />
         </Section>
       )}
 
@@ -364,7 +376,7 @@ function LinkPanel({ api, l, set, go }: { api: ViewProps['api']; l: BudgetLine; 
 // ---------------------------------------------------------------------------
 
 export function PieceDrawer({ api, id, onClose, open }: DrawerProps) {
-  const { doc } = api;
+  const { doc, facts } = api;
   const { plan } = useLoadedPlan();
   const p = doc.pieces.find((x) => x.id === id);
   const [busy, setBusy] = useState(false);
@@ -378,7 +390,9 @@ export function PieceDrawer({ api, id, onClose, open }: DrawerProps) {
 
   const moveTo = (lineId: string): void => {
     const target = doc.lines.find((l) => l.id === lineId);
-    set({ lineId: lineId || null, devisId: null, num: p.num ?? (target && p.k === 'facture' ? nextNum(doc, target.poste) : undefined) });
+    // The act only means something on the line of an artists' cost (2026-12-05).
+    const keepAct = target && artistCostOfLine(target) ? p.artistKey : undefined;
+    set({ lineId: lineId || null, devisId: null, num: p.num ?? (target && p.k === 'facture' ? nextNum(doc, target.poste) : undefined), artistKey: keepAct });
   };
   const attach = async (e: ChangeEvent<HTMLInputElement>): Promise<void> => {
     const file = e.target.files?.[0];
@@ -458,6 +472,16 @@ export function PieceDrawer({ api, id, onClose, open }: DrawerProps) {
           <TextField value={p.supplier ?? ''} onCommit={(v) => set({ supplier: v })} placeholder="Lidl, Leboncoin…" />
           <span>Ligne du budget</span>
           <Select value={p.lineId ?? ''} options={[['', 'À classer'], ...doc.lines.filter((l) => l.side === 'c').sort((a, b) => a.sort - b.sort).map((l) => [l.id, `${posteName(doc, l.poste)} · ${l.label}`] as const)]} onChange={moveTo} />
+          {line && artistCostOfLine(line) && (
+            <>
+              <span>Acte</span>
+              <Select
+                value={p.artistKey ?? ''}
+                options={[['', 'Plusieurs actes, ou aucun en particulier'], ...facts.artists.map((a) => [a.key, a.name] as const), ...(p.artistKey && !facts.artists.some((a) => a.key === p.artistKey) ? [[p.artistKey, 'Acte retiré de la programmation'] as const] : [])]}
+                onChange={(v) => set({ artistKey: v || undefined })}
+              />
+            </>
+          )}
           <span>Lien</span>
           <TextField value={p.link ?? ''} onCommit={(v) => set({ link: v.trim() || undefined })} placeholder="la page d’achat, le site du fournisseur" />
           {!isDevis && (
@@ -831,14 +855,27 @@ export function ArtistDrawer({ api, id, onClose, go, open }: DrawerProps) {
   const b = artistBudgetOf(doc, id);
   const set = (patch: Partial<ArtistBudget>): void => api.save('artist', { ...b, ...patch });
   const cachet = artistCachetCost(doc, b);
-  // The budget line of each cost (2026-11-24): a button to reach it.
+  // The budget line of each cost: its own line if one is left from before 2026-12-05, else the
+  // line of that cost for every act, with what this act's pieces bill on it.
   const lineLink = (field: ArtistCostField) => {
-    const l = artistLineOf(doc, id, field);
-    return l ? (
-      <button className="btn is-small" title={`Ouvrir la ligne « ${l.label} » du Budget`} onClick={() => open({ kind: 'line', id: l.id })}>
-        → ligne
-      </button>
-    ) : null;
+    const own = artistLineOf(doc, id, field);
+    const l = own ?? artistCostLine(doc, field);
+    if (!l) return null;
+    const { billed, count } = own ? { billed: 0, count: 0 } : actBilled(doc, l, id);
+    const planned = artistCost(fa, b, field);
+    return (
+      <>
+        <button className="btn is-small" title={`Ouvrir la ligne « ${l.label} » du Budget`} onClick={() => open({ kind: 'line', id: l.id })}>
+          → ligne
+        </button>
+        {count > 0 && (
+          <span className={`bud-faint ${billed - planned > 0.5 ? 'bud-neg' : ''}`}>
+            {' '}
+            facturé {eur2(billed)} ({count} pièce{count > 1 ? 's' : ''})
+          </span>
+        )}
+      </>
+    );
   };
   const total = (b.mode === 'cession' ? b.cession : 0) + cachet.brut + cachet.pat + artistTransport(fa, b) + b.hotel + b.techHire + b.other;
   // « Prix demandé » is the first step of the negotiation since 2026-11-24: a value typed in the
@@ -1160,6 +1197,42 @@ export function LotDrawer({ api, id, onClose, open }: DrawerProps) {
         </button>
       </Section>
     </Drawer>
+  );
+}
+
+/** The line of an artists' cost act by act (2026-12-05): planned by the contract, billed by the pieces. */
+function ActTable({ rows, onAct }: { rows: ReturnType<typeof artistLineDetail>; onAct: (key: string) => void }) {
+  if (!rows.length) return <p className="bud-faint">Aucun acte n’a ce coût pour l’instant : il se saisit sur le contrat de l’acte.</p>;
+  return (
+    <table className="bud-table bud-perperson">
+      <thead>
+        <tr>
+          <th>Acte</th>
+          <th className="bud-r">Prévu</th>
+          <th className="bud-r">Facturé</th>
+          <th className="bud-r">Écart</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r) => {
+          const gap = r.billed - r.planned;
+          return (
+            <tr key={r.key ?? '-'} className={r.key ? 'is-click' : ''} onClick={r.key ? () => onAct(r.key!) : undefined}>
+              <td>{r.key ? r.name : <i className="bud-faint">sans acte indiqué</i>}</td>
+              <td className="bud-r">{r.key ? eur2(r.planned) : ''}</td>
+              <td className="bud-r">{r.count ? eur2(r.billed) : <span className="bud-faint">–</span>}</td>
+              <td className={`bud-r ${gap > 0.5 ? 'bud-neg' : 'bud-faint'}`}>{r.key && r.count ? (Math.abs(gap) < 0.005 ? 'juste' : `${gap > 0 ? '+' : ''}${eur2(gap)}`) : ''}</td>
+            </tr>
+          );
+        })}
+        <tr className="is-total">
+          <td>Total</td>
+          <td className="bud-r">{eur2(rows.reduce((t, r) => t + r.planned, 0))}</td>
+          <td className="bud-r">{eur2(rows.reduce((t, r) => t + r.billed, 0))}</td>
+          <td />
+        </tr>
+      </tbody>
+    </table>
   );
 }
 

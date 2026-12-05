@@ -92,7 +92,9 @@ export interface BudgetLine {
   perPersonNames?: string[];
   /**
    * One cost of one act (2026-11-24, answer 15a): the line mirrors that field of its contract
-   * (Contrats artistes), both ways. See `artistLineChanges` and `artistFromLine`.
+   * (Contrats artistes), both ways. See `artistLineChanges` and `artistFromLine`. No longer created
+   * since 2026-12-05: one line per cost holds every act (`artistCostLine`), and the lines still
+   * there are proposed for merging into it (`artistLinesMerge`).
    */
   artistCost?: { key: string; field: ArtistCostField };
   /** Trésorerie: months the rest is paid or received, 'YYYY-MM'. Empty: the default rule. */
@@ -152,6 +154,12 @@ export interface Piece {
   payer?: string;
   /** Who it was bought for (a costume for one animateur, advanced by another). */
   forWhom?: string;
+  /**
+   * The act it was paid for (2026-12-05), on the line of an artists' cost (« Transport des
+   * artistes »…): that line holds every act, and its fiche reads the detail per act from this.
+   * Absent: several acts, or none in particular.
+   */
+  artistKey?: string;
   /** Before 2026-11-21: one category. Kept so stored pieces load; read `catsOf`. */
   category?: string;
   /**
@@ -921,26 +929,111 @@ export function hoursGap(_doc: BudgetDoc, facts: ToolFacts, p: StaffPerson): { d
 // Artists
 // ---------------------------------------------------------------------------
 
-/** The costs around an act that get a budget line each (2026-11-24). */
+/**
+ * The costs around an act (2026-11-24). Since 2026-12-05 each has ONE budget line for every act
+ * (« Transport des artistes »…), linked to the contracts; the detail per act is read from the
+ * pieces' « Acte » (`Piece.artistKey`) and from the contracts themselves.
+ */
 export type ArtistCostField = 'transportExtra' | 'hotel' | 'techHire' | 'other';
-export const ARTIST_COSTS: Record<ArtistCostField, { label: string; source: LinkSource; compte: string }> = {
-  transportExtra: { label: 'Transport', source: 'artistes-transport', compte: '6251' },
-  hotel: { label: 'Logement', source: 'artistes-hebergement', compte: '6256' },
-  techHire: { label: 'Location technique', source: 'artistes-technique', compte: '6131' },
-  other: { label: 'Accommodations spéciales', source: 'artistes-autres', compte: '618' },
+export const ARTIST_COSTS: Record<ArtistCostField, { label: string; line: string; source: LinkSource; compte: string }> = {
+  transportExtra: { label: 'Transport', line: 'Transport des artistes', source: 'artistes-transport', compte: '6251' },
+  hotel: { label: 'Logement', line: 'Hébergement des artistes', source: 'artistes-hebergement', compte: '6256' },
+  techHire: { label: 'Location technique', line: 'Location technique des artistes', source: 'artistes-technique', compte: '6131' },
+  other: { label: 'Accommodations spéciales', line: 'Accommodations spéciales des artistes', source: 'artistes-autres', compte: '618' },
 };
-const ARTIST_COST_FIELDS = Object.keys(ARTIST_COSTS) as ArtistCostField[];
+export const ARTIST_COST_FIELDS = Object.keys(ARTIST_COSTS) as ArtistCostField[];
 
-/** The line of one cost of one act, if it has one. */
+/** The line of one cost of one act, if one is left from before 2026-12-05. */
 export function artistLineOf(doc: BudgetDoc, key: string, field: ArtistCostField): BudgetLine | undefined {
   return doc.lines.find((l) => l.artistCost?.key === key && l.artistCost.field === field);
 }
 
+/** Which artists' cost a line holds for every act (« Transport des artistes »…), or null. */
+export function artistCostOfLine(l: BudgetLine): ArtistCostField | null {
+  if (l.artistCost || l.side !== 'c' || !l.link) return null;
+  return ARTIST_COST_FIELDS.find((f) => ARTIST_COSTS[f].source === l.link!.source) ?? null;
+}
+
+/** The line of one artists' cost for every act: the first in the order, if any. */
+export function artistCostLine(doc: BudgetDoc, field: ArtistCostField): BudgetLine | undefined {
+  return [...doc.lines].sort((a, b) => a.sort - b.sort).find((l) => artistCostOfLine(l) === field);
+}
+
+/** The poste the artists' lines live on: the one of a line already there, else « art » when it exists. */
+function artistPoste(doc: BudgetDoc): string | null {
+  const there = doc.lines.find((l) => l.side === 'c' && l.link?.source?.startsWith('artistes-'))?.poste ?? doc.lines.find((l) => l.artistCost)?.poste;
+  return there ?? (doc.settings.postes.some((p) => p.id === 'art') ? 'art' : null);
+}
+
+function newArtistCostLine(field: ArtistCostField, poste: string, sort: number): BudgetLine {
+  const c = ARTIST_COSTS[field];
+  return { id: newId('L'), side: 'c', poste, compte: c.compte, label: c.line, mode: 'lien', amount: 0, link: { source: c.source, useLinked: true }, ref: null, marg: null, note: '', sort };
+}
+
 /**
- * What a contract's costs mean for the budget lines (2026-11-24): a cost above 0 gets its own
- * line (created on the poste and with the compte of the summing line it used to fall in), kept
- * at the same amount and named after the act; a cost back to 0 removes its line unless pieces
- * hang on it. A transport typed on the old fiche is folded into « Transport » the first time.
+ * The lines of the artists' costs a budget lacks (2026-12-05): an event with a line-up always has
+ * the four, so a piece always has somewhere to go. Each is placed after the cessions' line.
+ */
+export function artistCostLinesMissing(doc: BudgetDoc, facts: ToolFacts): BudgetLine[] {
+  if (!facts.artists.length) return [];
+  const poste = artistPoste(doc);
+  if (!poste) return [];
+  const after = doc.lines.find((l) => l.link?.source === 'artistes-cession')?.sort ?? Math.max(0, ...doc.lines.map((l) => l.sort));
+  return ARTIST_COST_FIELDS.filter((f) => !artistCostLine(doc, f)).map((f) => newArtistCostLine(f, poste, after + 0.1 * (ARTIST_COST_FIELDS.indexOf(f) + 1)));
+}
+
+/** What merging the lines per act into the line of their cost writes: nothing is lost. */
+export interface ArtistLinesMerge {
+  /** The lines per act, from before 2026-12-05, to remove once the rest is written. */
+  from: BudgetLine[];
+  /** The lines of the costs, created, or with the references and notes of the lines per act added. */
+  lines: BudgetLine[];
+  /** The pieces of the lines per act (the corbeille's too), now on the line of their cost with their act. */
+  pieces: Piece[];
+}
+
+/**
+ * The lines per act and cost made from 2026-11-24 to 2026-12-04, merged into one line per cost:
+ * their pieces move with their act named (`artistKey`), their reference adds to the line's, their
+ * note follows with the act's name. A proposal: the régie validates it (Dépenses, Contrats artistes).
+ */
+export function artistLinesMerge(doc: BudgetDoc, facts: ToolFacts): ArtistLinesMerge {
+  const from = doc.lines.filter((l) => l.artistCost);
+  if (!from.length) return { from, lines: [], pieces: [] };
+  const lines = new Map<ArtistCostField, BudgetLine>();
+  for (const l of [...from].sort((a, b) => a.sort - b.sort)) {
+    const field = l.artistCost!.field;
+    const g = lines.get(field) ?? artistCostLine(doc, field) ?? newArtistCostLine(field, l.poste, l.sort);
+    const name = facts.artists.find((a) => a.key === l.artistCost!.key)?.name ?? l.label;
+    const note = l.note.trim() ? [g.note, `${name} : ${l.note.trim()}`].filter(Boolean).join('\n') : g.note;
+    const ref = l.ref != null ? Math.round(((g.ref ?? 0) + l.ref) * 100) / 100 : g.ref;
+    const ext = [...(g.ext ?? []), ...(l.ext ?? [])];
+    lines.set(field, { ...g, note, ref, ...(ext.length ? { ext } : {}) });
+  }
+  const into = (id: string | null | undefined): { line: BudgetLine; key: string } | null => {
+    const l = id ? from.find((x) => x.id === id) : undefined;
+    return l ? { line: lines.get(l.artistCost!.field)!, key: l.artistCost!.key } : null;
+  };
+  const pieces: Piece[] = [];
+  for (const p of doc.pieces) {
+    const t = into(p.lineId);
+    if (t) pieces.push({ ...p, lineId: t.line.id, artistKey: p.artistKey ?? t.key });
+  }
+  for (const p of doc.trash) {
+    const t = into(p.trashed?.lineId);
+    if (t) pieces.push({ ...p, trashed: { ...p.trashed!, lineId: t.line.id }, artistKey: p.artistKey ?? t.key });
+  }
+  const changed = [...lines.values()].filter((l) => {
+    const was = doc.lines.find((x) => x.id === l.id);
+    return !was || was.note !== l.note || was.ref !== l.ref || (was.ext ?? []).length !== (l.ext ?? []).length;
+  });
+  return { from, lines: changed, pieces };
+}
+
+/**
+ * An act's contract saved: the travel typed on the old fiche is folded into « Transport » the first
+ * time, and a line per act left from before 2026-12-05 (not merged yet) keeps following it: same
+ * amount, removed at 0 unless pieces hang on it. No line is created any more.
  */
 export function artistLineChanges(doc: BudgetDoc, facts: ToolFacts, b: ArtistBudget): { artist: ArtistBudget; save: BudgetLine[]; remove: string[] } {
   const fa = facts.artists.find((x) => x.key === b.id);
@@ -949,44 +1042,62 @@ export function artistLineChanges(doc: BudgetDoc, facts: ToolFacts, b: ArtistBud
   const save: BudgetLine[] = [];
   const remove: string[] = [];
   const name = fa?.name ?? 'Artiste';
-  let sort = Math.max(0, ...doc.lines.map((l) => l.sort)) + 1;
   for (const field of ARTIST_COST_FIELDS) {
-    const v = Math.round((artist[field] || 0) * 100) / 100;
     const line = artistLineOf(doc, b.id, field);
+    if (!line) continue;
+    const v = Math.round((artist[field] || 0) * 100) / 100;
     const label = `${ARTIST_COSTS[field].label} · ${name}`;
     if (v > 0) {
-      if (!line) {
-        const summing = doc.lines.find((l) => l.mode === 'lien' && l.link?.source === ARTIST_COSTS[field].source);
-        save.push({ id: newId('L'), side: 'c', poste: summing?.poste ?? doc.lines.find((l) => l.link?.source?.startsWith('artistes-'))?.poste ?? 'art', compte: summing?.compte ?? ARTIST_COSTS[field].compte, label, mode: 'fixe', amount: v, ref: null, marg: null, note: '', sort: summing ? summing.sort + 0.01 * (ARTIST_COST_FIELDS.indexOf(field) + 1) : sort++, artistCost: { key: b.id, field } });
-      } else if (Math.abs(line.amount - v) > 0.004 || line.mode !== 'fixe' || line.label !== label) {
-        save.push({ ...line, amount: v, mode: 'fixe', label });
-      }
-    } else if (line) {
-      if (doc.pieces.some((p) => p.lineId === line.id)) {
-        if (Math.abs(line.amount) > 0.004) save.push({ ...line, amount: 0 });
-      } else remove.push(line.id);
-    }
+      if (Math.abs(line.amount - v) > 0.004 || line.mode !== 'fixe' || line.label !== label) save.push({ ...line, amount: v, mode: 'fixe', label });
+    } else if (doc.pieces.some((p) => p.lineId === line.id)) {
+      if (Math.abs(line.amount) > 0.004) save.push({ ...line, amount: 0 });
+    } else remove.push(line.id);
   }
   return { artist, save, remove };
 }
 
-/**
- * Bringing a budget made before 2026-11-24 to one line per act and cost: the acts whose contract
- * has a cost with no line yet (to save again through `artistLineChanges`), and the summing lines
- * (« Transport des artistes »…) left with nothing to count and no piece, to remove.
- */
-export function artistLinesCatchUp(doc: BudgetDoc, facts: ToolFacts): { acts: ArtistBudget[]; drop: BudgetLine[] } {
-  const acts: ArtistBudget[] = [];
+/** One act on the line of an artists' cost: what its contract plans, what its pieces bill. */
+export interface ActUse {
+  /** Null: the pieces naming no act. */
+  key: string | null;
+  name: string;
+  planned: number;
+  billed: number;
+  count: number;
+}
+
+/** An act's amount for one cost, from its contract. */
+export function artistCost(fa: { travel: number }, b: ArtistBudget, field: ArtistCostField): number {
+  return field === 'transportExtra' ? artistTransport(fa, b) : b[field] || 0;
+}
+
+/** What the factures of the line of an artists' cost bill for one act (avoirs taken off); `key` null: no act named. */
+export function actBilled(doc: BudgetDoc, l: BudgetLine, key: string | null): { billed: number; count: number } {
+  const mine = doc.pieces.filter((p) => p.lineId === l.id && p.k === 'facture' && (key == null ? !p.artistKey : p.artistKey === key));
+  return { billed: sum(mine, signed), count: mine.length };
+}
+
+/** The line of an artists' cost, act by act: the acts with an amount or a piece, then the pieces with no act. */
+export function artistLineDetail(doc: BudgetDoc, facts: ToolFacts, l: BudgetLine): ActUse[] {
+  const field = artistCostOfLine(l);
+  if (!field) return [];
+  const out: ActUse[] = [];
   for (const fa of facts.artists) {
-    const b = artistBudgetOf(doc, fa.key);
-    const missing = ARTIST_COST_FIELDS.some((f) => (f === 'transportExtra' ? artistTransport(fa, b) : b[f] || 0) > 0.004 && !artistLineOf(doc, fa.key, f));
-    if (missing) acts.push(b);
+    // An act still on its own line (not merged yet) is counted there.
+    if (artistLineOf(doc, fa.key, field)) continue;
+    const planned = artistCost(fa, artistBudgetOf(doc, fa.key), field);
+    const { billed, count } = actBilled(doc, l, fa.key);
+    if (planned > 0.004 || count) out.push({ key: fa.key, name: fa.name, planned, billed, count });
   }
-  if (acts.length) return { acts, drop: [] };
-  const drop = doc.lines.filter(
-    (l) => l.mode === 'lien' && ARTIST_COST_FIELDS.some((f) => ARTIST_COSTS[f].source === l.link?.source) && !doc.pieces.some((p) => p.lineId === l.id) && Math.abs(linkInfo(doc, facts, l.link!).value) < 0.005,
-  );
-  return { acts, drop };
+  // A piece may name an act gone from the line-up since: it still shows.
+  for (const p of doc.pieces) {
+    if (p.lineId !== l.id || p.k !== 'facture' || !p.artistKey || out.some((x) => x.key === p.artistKey) || facts.artists.some((a) => a.key === p.artistKey)) continue;
+    const { billed, count } = actBilled(doc, l, p.artistKey);
+    out.push({ key: p.artistKey, name: 'Acte retiré de la programmation', planned: 0, billed, count });
+  }
+  const none = actBilled(doc, l, null);
+  if (none.count) out.push({ key: null, name: '', planned: 0, billed: none.billed, count: none.count });
+  return out;
 }
 
 /** A line of an act's cost changed in the Budget: its contract follows, or null when nothing changes. */
@@ -1293,7 +1404,7 @@ export function linkInfo(doc: BudgetDoc, facts: ToolFacts, link: LineLink): Link
     default: {
       // The artists' sources.
       const rows = facts.artists.map((fa) => ({ fa, b: artistBudgetOf(doc, fa.key) }));
-      // An act whose cost has its own line (2026-11-24) is counted there, not here too.
+      // An act whose cost still has its own line (2026-11-24 to 2026-12-04, not merged yet) is counted there, not here too.
       const own = (x: (typeof rows)[number]): boolean => {
         const field = ARTIST_COST_FIELDS.find((f) => ARTIST_COSTS[f].source === link.source);
         return !!field && !!artistLineOf(doc, x.fa.key, field);
@@ -2160,6 +2271,7 @@ export function defaultDoc(eventStartISO: string, opts: { loto?: boolean; eventN
       L('c', 'art', '625', 'Transport des artistes', { mode: 'lien', link: { source: 'artistes-transport', useLinked: true } }),
       L('c', 'art', '625', 'Hébergement des artistes', { mode: 'lien', link: { source: 'artistes-hebergement', useLinked: true } }),
       L('c', 'art', '613', 'Location technique des artistes', { mode: 'lien', link: { source: 'artistes-technique', useLinked: true } }),
+      L('c', 'art', '618', 'Accommodations spéciales des artistes', { mode: 'lien', link: { source: 'artistes-autres', useLinked: true } }),
       L('c', 'art', '641', 'Rémunérations brutes, artistes', { mode: 'lien', link: { source: 'staff', pole: 'artistes', part: 'brut', useLinked: true } }),
       L('c', 'art', '645', 'Charges sociales, artistes', { mode: 'lien', link: { source: 'staff', pole: 'artistes', part: 'pat', useLinked: true } }),
       L('c', 'tech', '641', 'Rémunérations brutes, technique', { mode: 'lien', link: { source: 'staff', pole: 'tech', part: 'brut', useLinked: true } }),

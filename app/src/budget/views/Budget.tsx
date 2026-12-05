@@ -42,6 +42,8 @@ import { ndfFileName, ndfGroups, ndfSheet } from '../ndf.ts';
 import { downloadXlsx, writeXlsx } from '../xlsxWrite.ts';
 import { makeZip, proofFolder, proofName } from '../zip.ts';
 import {
+  artistCostOfLine,
+  artistLineDetail,
   catsOf,
   COMPTES,
   ctxOf,
@@ -71,7 +73,9 @@ import {
   type MetP,
   type Piece,
   type Side,
+  type ToolFacts,
 } from '../model.ts';
+import { ArtistLinesNotice } from './ArtistLinesNotice.tsx';
 import type { ViewProps } from '../BudgetScreen.tsx';
 import { dateFr, eur, eur2, Kpi, NumField, Select, TextField } from '../useBudget.tsx';
 import { useColumns, type ColumnDef } from './columns.tsx';
@@ -657,6 +661,19 @@ export function BudgetLinesView({ api, open, opened }: ViewProps) {
                   </td>
                 </tr>
               )}
+              {artistCostOfLine(l) && (
+                <tr className="bud-perperson-row">
+                  <td colSpan={8}>
+                    <span className="bud-faint">Par acte, facturé sur prévu :</span>{' '}
+                    {artistLineDetail(doc, facts, l).map((r) => (
+                      <span key={r.key ?? '-'} className={`chip ${r.key && r.billed - r.planned > 0.5 ? 'is-bad' : ''}`} title={r.key ? `Prévu au contrat : ${eur2(r.planned)}` : 'Pièces sans acte indiqué'}>
+                        {r.key ? r.name : 'sans acte'} {eur2(r.billed)}
+                        {r.key ? ` / ${eur2(r.planned)}` : ''}
+                      </span>
+                    ))}
+                  </td>
+                </tr>
+              )}
               {list.map((p) => {
                 const dev = p.k === 'devis';
                 return (
@@ -919,6 +936,8 @@ export function BudgetLinesView({ api, open, opened }: ViewProps) {
           </button>
         </p>
       )}
+
+      <ArtistLinesNotice api={api} />
 
       {merges.length > 0 && (
         <div className="bud-note">
@@ -1368,9 +1387,9 @@ function NotesDeFrais({
 // Exports: the accountant's journal and the classified .zip
 // ---------------------------------------------------------------------------
 
-function journal(doc: ViewProps['api']['doc'], list: Piece[]): string {
+function journal(doc: ViewProps['api']['doc'], facts: ToolFacts, list: Piece[]): string {
   return toCsv(
-    ['N°', 'Date', 'Type', 'Objet', 'Fournisseur', 'Poste', 'Ligne', 'Compte', 'Montant', 'Payé par', 'Moyen', 'Payée', 'Paiement', 'Remboursement', 'Note de frais', 'Justificatif', 'Fichier', 'Rangement papier', 'Pour qui', 'Catégories', 'Lien', 'Remarque'],
+    ['N°', 'Date', 'Type', 'Objet', 'Fournisseur', 'Poste', 'Ligne', 'Compte', 'Montant', 'Payé par', 'Moyen', 'Payée', 'Paiement', 'Remboursement', 'Note de frais', 'Justificatif', 'Fichier', 'Rangement papier', 'Pour qui', 'Acte', 'Catégories', 'Lien', 'Remarque'],
     list.map((p) => {
       const l = doc.lines.find((x) => x.id === (p.trashed ? p.trashed.lineId : p.lineId));
       return [
@@ -1393,6 +1412,7 @@ function journal(doc: ViewProps['api']['doc'], list: Piece[]): string {
         p.file ? `${proofFolder(doc, p)}/${proofName(p)}` : '',
         p.jstate === 'papier' ? (p.paperNum ?? 'oui') : '',
         p.forWhom ?? '',
+        p.artistKey ? (facts.artists.find((a) => a.key === p.artistKey)?.name ?? '') : '',
         catsOf(p).join(' ; '),
         p.link ?? '',
         p.remark ?? '',
@@ -1421,7 +1441,7 @@ function Exports({ api, setNote }: { api: ViewProps['api']; setNote: (s: string)
         taken.add(path);
         files.push({ path, data });
       }
-      files.push({ path: `${root}/Journal des pièces.csv`, data: new TextEncoder().encode(journal(doc, [...fact, ...doc.trash])) });
+      files.push({ path: `${root}/Journal des pièces.csv`, data: new TextEncoder().encode(journal(doc, api.facts, [...fact, ...doc.trash])) });
       const zip = makeZip(files);
       const url = URL.createObjectURL(new Blob([zip.buffer as ArrayBuffer], { type: 'application/zip' }));
       const a = document.createElement('a');
@@ -1449,7 +1469,7 @@ function Exports({ api, setNote }: { api: ViewProps['api']; setNote: (s: string)
           <button
             onClick={() => {
               setMenu(null);
-              downloadText('pieces-budget.csv', journal(doc, fact));
+              downloadText('pieces-budget.csv', journal(doc, api.facts, fact));
             }}
             title="Une ligne par pièce : n°, compte, montant, payeur, justificatif. Pour le cabinet comptable."
           >

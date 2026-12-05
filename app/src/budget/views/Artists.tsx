@@ -1,41 +1,21 @@
 /**
  * Budget > Contrats artistes: one row per act of the line-up (onglet Artistes), with how it is
  * paid (cession, cachet, free, défraiement), the negotiation from the asked price, the contract,
- * the deposit, and the costs around it. The cession, transport, lodging and technical lines of
- * the Dépenses add these up (« lié à l'outil »).
+ * the deposit, and the costs around it. The cession, transport, lodging, technical and
+ * accommodations lines of the Dépenses add these up (« lié à l'outil »), one line per cost for
+ * every act since 2026-12-05 (ArtistLinesNotice).
  */
 
-import { useEffect, useRef, useState } from 'react';
-
-import { artistBudgetOf, artistCachetCost, artistLinesCatchUp, artistTransport, sum } from '../model.ts';
+import { artistBudgetOf, artistCachetCost, artistTransport, sum } from '../model.ts';
 import type { ViewProps } from '../BudgetScreen.tsx';
 import { eur, Kpi } from '../useBudget.tsx';
+import { ArtistLinesNotice } from './ArtistLinesNotice.tsx';
 
 const MODE: Record<string, string> = { cession: 'Cession', cachet: 'Salarié en direct', gratuit: 'Gratuit', defraiement: 'Défraiement seul' };
 const CONTRACT: Record<string, string> = { aucun: 'Pas encore', envoye: 'Envoyé', signe: 'Signé' };
 
 export function ArtistsView({ api, open, opened, go }: ViewProps) {
   const { doc, facts } = api;
-  // One budget line per act and cost (2026-11-24): a budget made before gets them on the first visit,
-  // and the summing lines left empty go (Annuler takes it all back).
-  const [caught, setCaught] = useState<string | null>(null);
-  const done = useRef(false);
-  useEffect(() => {
-    if (done.current) return;
-    done.current = true;
-    const { acts, drop } = artistLinesCatchUp(doc, facts);
-    for (const b of acts) api.save('artist', b);
-    if (acts.length) {
-      // The summing lines are looked at again once the new lines are in.
-      window.setTimeout(() => {
-        done.current = false;
-        setCaught(`${acts.length} artiste(s) : une ligne de budget par coût (transport, logement, technique, accommodations).`);
-      }, 0);
-      return;
-    }
-    for (const l of drop) api.remove('line', l.id);
-    if (drop.length) setCaught((c) => `${c ? `${c} ` : ''}Retirée(s) car vide(s) : ${drop.map((l) => `« ${l.label} »`).join(', ')}.`);
-  });
   const rows = facts.artists.map((fa) => {
     const b = artistBudgetOf(doc, fa.key);
     const cachet = artistCachetCost(doc, b);
@@ -56,14 +36,7 @@ export function ArtistsView({ api, open, opened, go }: ViewProps) {
   }
   return (
     <>
-      {caught && (
-        <p className="bud-note">
-          {caught}{' '}
-          <button className="btn is-small" onClick={() => setCaught(null)}>
-            OK
-          </button>
-        </p>
-      )}
+      <ArtistLinesNotice api={api} />
       <div className="bud-grid g4">
         <Kpi title="Cachets et cessions" value={eur(sum(rows, (r) => r.fee))}>
           {rows.length} acte(s)
@@ -120,8 +93,9 @@ export function ArtistsView({ api, open, opened, go }: ViewProps) {
           </table>
         </div>
         <p className="panel-sub bud-pad">
-          Le transport, le logement, la location technique et les accommodations spéciales se saisissent ici, sur la fiche de l’acte : chaque montant a sa ligne dans le
-          Budget (« Transport · nom de l’acte »), qui suit dans les deux sens. Un artiste salarié en direct compte ses charges patronales avec le profil « artiste ».
+          Le transport, le logement, la location technique et les accommodations spéciales se saisissent ici, sur la fiche de l’acte. Dans le Budget, chaque coût a une
+          ligne pour tous les actes (« Transport des artistes »…) qui en fait la somme ; une pièce y indique son acte, et la fiche de la ligne montre le prévu et le facturé
+          de chacun. Un artiste salarié en direct compte ses charges patronales avec le profil « artiste ».
         </p>
       </div>
     </>

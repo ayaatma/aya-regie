@@ -22,6 +22,7 @@
 
 import {
   ARTIST_COSTS,
+  artistCostLine,
   artistLineChanges,
   EMPTY_FACTS,
   keepReference,
@@ -410,7 +411,8 @@ export function syncBudget(input: SyncInput): SyncPlan {
   const created: BudgetLine[] = [];
   // 2026-12-05, the régie's answers on V4 (1): the tool keeps its own ways of counting. The sheet's
   // ticket rows are not lines where the tool reads the HelloAsso tarifs, nor are its rows of the
-  // artists' transport, lodging or hire where the tool keeps one line per act (Contrats artistes).
+  // artists' transport, lodging or hire where the tool keeps its line linked to the contracts
+  // (one per cost for every act since 2026-12-05, or the lines per act not merged yet).
   // Both are listed for comparison only.
   const hasTarifLines = doc.lines.some((l) => l.scen?.startsWith('tarif:'));
   const compared = section('Comparé à l’outil, pas repris en lignes');
@@ -419,9 +421,10 @@ export function syncBudget(input: SyncInput): SyncPlan {
     const field = sl.side === 'c' && /60\.1|cession/.test(norm(sl.block)) ? artistFieldOf(sl.label) : null;
     if (sl.side === 'p' && poste === 'billet' && hasTarifLines) {
       compared.push(`Billetterie : « ${sl.label} » ${eur(sl.amount)} (${sl.where}) ; l’outil compte ses tarifs HelloAsso.`);
-    } else if (field && doc.lines.some((l) => l.artistCost?.field === field)) {
-      const tool = round2(doc.lines.filter((l) => l.artistCost?.field === field).reduce((a, l) => a + l.amount, 0));
-      compared.push(`Artistes, ${ARTIST_COSTS[field].label.toLowerCase()} : ${eur(sl.amount)} dans la feuille (${sl.where}), ${eur(tool)} dans les lignes par artiste de l’outil avant cette mise à jour.`);
+    } else if (field && (artistCostLine(doc, field) || doc.lines.some((l) => l.artistCost?.field === field))) {
+      // The contracts as they were before this update (the plan's travel is not known here).
+      const tool = round2(doc.artists.reduce((a, b) => a + (b[field] || 0), 0));
+      compared.push(`Artistes, ${ARTIST_COSTS[field].label.toLowerCase()} : ${eur(sl.amount)} dans la feuille (${sl.where}), ${eur(tool)} dans les contrats de l’outil avant cette mise à jour.`);
     } else continue;
     fresh.splice(fresh.indexOf(sl), 1);
   }
@@ -454,7 +457,7 @@ export function syncBudget(input: SyncInput): SyncPlan {
       continue;
     }
     // Once a sync has run, a line the sheet never gave (no `ext`) is the tool's own: the « Lots du
-    // loto » line linked to the catalogue, one line per act and cost, a line typed in the Budget.
+    // loto » line linked to the catalogue, the lines of the artists' costs, a line typed in the Budget.
     // Never removed (2026-12-05). On the very first sync every line lacks `ext`: the default budget's
     // lines the sheet does not have go, as before.
     if (!l.ext?.length && !firstSync) {
@@ -651,8 +654,9 @@ export function syncBudget(input: SyncInput): SyncPlan {
   if (artSheet) {
     const items = section('Contrats artistes');
     const changedActs = syncArtists(artSheet, doc, input.acts, aliases.artists ?? {}, write, items);
-    // Their lines per act and cost follow, as the Contrats artistes tab does (2026-12-05). The
-    // plan's travel is not known here: travel already counted stays as the contract says.
+    // The lines per act left from before 2026-12-05 (not merged yet) follow, as the Contrats
+    // artistes tab does; no line is created any more. The plan's travel is not known here: travel
+    // already counted stays as the contract says.
     const facts: ToolFacts = { ...EMPTY_FACTS, artists: input.acts.map((a) => ({ key: a.key, name: a.name, travel: 0, travelDetail: '', start: 0 })) };
     let linesNow: BudgetLine[] = allLines.map((l) => (put.get(`line|${l.id}`)?.data as BudgetLine | undefined) ?? l);
     for (const b of changedActs) {

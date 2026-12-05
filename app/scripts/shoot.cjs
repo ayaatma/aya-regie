@@ -1537,6 +1537,13 @@ async function main() {
           // 2026-12-04: paid by card after the last statement, so « À pointer » shows it; a revenue on an
           // empty scenario figure, so its atterrissage falls back on the reference.
           add('piece', { id: 'P7', lineId: 'LFOU', k: 'facture', name: 'Rallonges', amount: 36.9, date: '2026-12-01', num: 'LT6F002', jtype: 'ticket', jstate: 'recu', payer: 'asso', method: 'CB', paid: true, paidAt: '2026-12-01' });
+          // 2026-12-05: one line per artists' cost for every act, a piece naming its act and one naming none.
+          const tr = rows.find((r) => r.kind === 'line' && r.data.link?.source === 'artistes-transport');
+          add('artist', { id: 'kaira', mode: 'cession', asked: 0, negos: [], cession: 800, acomptePct: 0, contract: 'signe', cachet: 0, cachets: 1, hotel: 120, hotelNote: '', transportExtra: 150, travelIncluded: true, techHire: 0, other: 0, note: '' });
+          if (tr) {
+            add('piece', { id: 'P8', lineId: tr.data.id, k: 'facture', name: 'Billets de train', amount: 162, date: '2026-11-20', num: 'LT6A001', jtype: 'facture', jstate: 'recu', payer: 'asso', paid: true, artistKey: 'kaira' });
+            add('piece', { id: 'P9', lineId: tr.data.id, k: 'facture', name: 'Taxis de la soirée', amount: 45, date: '2026-11-21', num: 'LT6A002', jtype: 'ticket', jstate: 'recu', payer: 'asso', paid: true });
+          }
           add('line', { id: 'LREF', side: 'p', poste: 'barp', compte: '707', label: 'Vestiaire', mode: 'scen', scen: 'tarif:aucun', amount: 0, ref: 400, marg: null, note: '', sort: 90 });
           add('merch', { id: 'M1', name: 'Banane', ordered: 33, totalCost: 354.15, price: 20, given: 0, givenNote: '', stockEnd: null, sort: 0 });
           add('merch', { id: 'M2', name: 'Porte-briquet', ordered: 100, totalCost: 317, price: 5, given: 30, givenNote: 'lots du loto', stockEnd: null, sort: 1 });
@@ -1613,6 +1620,14 @@ async function main() {
         await page.evaluate(() => [...document.querySelectorAll('.bud-table tr.bud-line')].find((r) => /Location de la salle/.test(r.textContent || ''))?.querySelector('.bud-edit')?.click());
         await sleep(500);
         await shot('b20-fiche-ligne');
+        await page.keyboard.press('Escape');
+        await page.evaluate(() => [...document.querySelectorAll('button')].find((b) => (b.textContent || '').trim() === 'Déplier les lignes')?.click());
+        await sleep(300);
+        await unfoldAll();
+        await tall('b20a-artistes-par-acte');
+        await page.evaluate(() => [...document.querySelectorAll('.bud-table tr.bud-line')].find((r) => /Transport des artistes/.test(r.textContent || ''))?.querySelector('.bud-edit')?.click());
+        await sleep(500);
+        await shot('b20b-fiche-transport-artistes');
         await page.keyboard.press('Escape');
         await page.evaluate(() => [...document.querySelectorAll('.bud-table tr.bud-line')].find((r) => /Repas des bénévoles/.test(r.textContent || ''))?.querySelector('.bud-edit')?.click());
         await sleep(500);
