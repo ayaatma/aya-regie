@@ -120,6 +120,12 @@ d'envoi (envoyé, échoué et pourquoi, renvoyer).
   compare les références enregistrées, ligne par ligne, et le Budget peut lire l'une d'elles.
   En mode Loto Tekno, **Lots du loto** : parties, manches (quine, double quine, carton plein) avec
   leur budget en valeur de lots, articles achetés ou donnés, démarches auprès des donateurs.
+  Un don se relie à sa démarche depuis la fiche de l'article (ou « + Créer la démarche ») ou par
+  « Lier un article » sur la démarche ; une démarche peut donner plusieurs articles. Un don sans
+  démarche et une démarche accordée sans article sont signalés. « Rapprocher dons et démarches »
+  propose les paires par le nom du donateur (aussi après un import CSV) : rien n'est relié avant
+  validation. Un achat à prix réduit se saisit avec sa valeur et son coût réel : l'écart n'est pas
+  un don et ne compte pas dans les contributions en nature.
 - **Compta de l'association**, au-dessus des événements : comptes bancaires, import des relevés
   PDF, rapprochement bancaire avec les pièces des budgets, projets analytiques. Rôles trésorier
   (écrit) et bureau (lit). Le lecteur de relevés ne connaît aujourd'hui que le format du Crédit

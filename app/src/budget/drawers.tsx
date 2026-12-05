@@ -40,7 +40,9 @@ import {
   type BudgetDoc,
   type BudgetLine,
   type LineMode,
+  newId,
   type LotArticle,
+  type LotAsk,
   type LotSource,
   type LotState,
   type Piece,
@@ -1094,12 +1096,26 @@ export function LotDrawer({ api, id, onClose, open }: DrawerProps) {
           <span>
             <NumField value={a.cost} onCommit={(v) => set({ cost: v ?? 0 })} width={90} /> €
           </span>
-          {ask && (
+          {(a.source === 'don' || ask) && (
             <>
               <span>Démarche</span>
               <span>
-                {ask.donor}
-                {ask.what ? ` : ${ask.what}` : ''}
+                <Select
+                  value={ask ? ask.id : ''}
+                  options={[
+                    ['', '(aucune)'],
+                    ...[...doc.lotAsks].sort((x, y) => x.sort - y.sort).map((k) => [k.id, `${k.donor}${k.what ? ` : ${k.what}` : ''}${k.state === 'refuse' ? ' (refusé)' : ''}`] as const),
+                    ['+', '+ Créer la démarche'],
+                  ]}
+                  onChange={(v) => {
+                    if (v !== '+') return set({ askId: v || null });
+                    // A gift that came without a démarche: record it as granted, from this article.
+                    const k: LotAsk = { id: newId('LA'), donor: a.supplier || a.name, what: a.name, contact: '', state: 'accorde', sent: '', value: a.value || null, note: '', sort: doc.lotAsks.length ? Math.max(...doc.lotAsks.map((x) => x.sort)) + 1 : 0 };
+                    api.save('lot_ask', k);
+                    set({ askId: k.id });
+                  }}
+                />
+                {a.source === 'don' && !ask && a.state !== 'annule' && <span className="chip is-warn">sans démarche</span>}
               </span>
             </>
           )}

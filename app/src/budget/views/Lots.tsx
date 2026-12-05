@@ -10,12 +10,31 @@
  * budget is their sum. The partie's own `budget` and its `chapter` are no longer shown nor read
  * here; both stay in the data, untouched. Each partie has its own tint and a closing row with its
  * totals and « + Manche ».
+ *
+ * 2026-12-05, dons and démarches: the link is chosen on both sides (the article's fiche, « Lier un
+ * article » on a démarche), a don without démarche and a démarche granted without article are
+ * marked, and « Rapprocher » proposes pairs by the donor's name, validated one by one (also offered
+ * right after an import, which never links by itself).
  */
 
 import { useState, type ChangeEvent, type CSSProperties } from 'react';
 
 import { readLots } from '../imports.ts';
-import { lotsByPartie, lotsLine, lotsUnassigned, lotTotals, newId, sum, type LotArticle, type LotAsk, type LotAskState, type LotGain, type LotPartie } from '../model.ts';
+import {
+  askWithoutLot,
+  donWithoutAsk,
+  lotActive,
+  lotsByPartie,
+  lotsLine,
+  lotsOfAsk,
+  lotsUnassigned,
+  lotTotals,
+  newId,
+  proposeAskMatches,
+  sum,
+  type AskMatch,
+  type BudgetDoc,
+  type LotArticle, type LotAsk, type LotAskState, type LotGain, type LotPartie } from '../model.ts';
 import type { ViewProps } from '../BudgetScreen.tsx';
 import { eur, eur2, Kpi, NumField, Select, TextField } from '../useBudget.tsx';
 
@@ -29,12 +48,17 @@ const PARTIE_HUES = ['#1f6feb', '#12805a', '#b8560f', '#7048a8', '#0f7b83', '#c9
 export function LotsView({ api, open, opened }: ViewProps) {
   const { doc } = api;
   const [note, setNote] = useState<string | null>(null);
+  /** The pairs proposed by « Rapprocher », and the ones still ticked (by article id). */
+  const [matches, setMatches] = useState<AskMatch[] | null>(null);
+  const [ticked, setTicked] = useState<Set<string>>(new Set());
   const parties = lotsByPartie(doc);
   const loose = lotsUnassigned(doc);
   const all = lotTotals(doc.lots);
   const maxAll = sum(parties, (p) => p.maxValue);
   const line = doc.lines.find((l) => l.mode === 'lien' && l.link?.source === 'lots');
   const asks = [...doc.lotAsks].sort((a, b) => a.sort - b.sort);
+  const freeDons = doc.lots.filter((a) => donWithoutAsk(doc, a)).sort((a, b) => a.sort - b.sort);
+  const bareAsks = asks.filter((k) => askWithoutLot(doc, k));
 
   const nextSort = (list: ReadonlyArray<{ sort: number }>): number => (list.length ? Math.max(...list.map((x) => x.sort)) + 1 : 0);
   const addPartie = (): void => {
@@ -79,6 +103,26 @@ export function LotsView({ api, open, opened }: ViewProps) {
   const setPartie = (p: LotPartie, patch: Partial<LotPartie>): void => api.save('lot_partie', { ...p, ...patch });
   const setGain = (g: LotGain, patch: Partial<LotGain>): void => api.save('lot_gain', { ...g, ...patch });
   const setAsk = (a: LotAsk, patch: Partial<LotAsk>): void => api.save('lot_ask', { ...a, ...patch });
+  const linkLot = (lotId: string, askId: string): void => {
+    const a = doc.lots.find((x) => x.id === lotId);
+    if (a) api.save('lot', { ...a, askId });
+  };
+  const showMatches = (d: BudgetDoc): void => {
+    const m = proposeAskMatches(d);
+    setMatches(m);
+    setTicked(new Set(m.map((x) => x.lot.id)));
+  };
+  const applyMatches = async (): Promise<void> => {
+    const chosen = (matches ?? []).filter((m) => ticked.has(m.lot.id));
+    await api.saveAll(chosen.map((m) => ({ kind: 'lot' as const, data: { ...m.lot, askId: m.ask.id } })));
+    setMatches(null);
+  };
+  const removeAsk = (k: LotAsk): void => {
+    const made = lotsOfAsk(doc, k.id);
+    if (!window.confirm(`Supprimer la démarche auprès de « ${k.donor} » ?${made.length ? ` Ses ${made.length} article(s) restent, sans démarche.` : ''}`)) return;
+    for (const a of made) api.save('lot', { ...a, askId: null });
+    api.remove('lot_ask', k.id);
+  };
 
   const importFile = async (e: ChangeEvent<HTMLInputElement>): Promise<void> => {
     const file = e.target.files?.[0];
@@ -97,12 +141,17 @@ export function LotsView({ api, open, opened }: ViewProps) {
       const knownDonors = new Set(doc.lotAsks.map((a) => a.donor.trim().toLowerCase()));
       const asks2 = read.asks.filter((a) => !knownDonors.has(a.donor.trim().toLowerCase()));
       const base = { p: nextSort(doc.lotParties), g: nextSort(doc.lotGains), a: nextSort(doc.lots), k: nextSort(doc.lotAsks) };
+      const lots3 = lots2.map((data) => ({ ...data, sort: base.a + data.sort }));
+      const asks3 = asks2.map((data) => ({ ...data, sort: base.k + data.sort }));
       await api.saveAll([
         ...parties2.map((data) => ({ kind: 'lot_partie' as const, data: { ...data, sort: base.p + data.sort } })),
         ...gains2.map((data) => ({ kind: 'lot_gain' as const, data: { ...data, sort: base.g + data.sort } })),
-        ...lots2.map((data) => ({ kind: 'lot' as const, data: { ...data, sort: base.a + data.sort } })),
-        ...asks2.map((data) => ({ kind: 'lot_ask' as const, data: { ...data, sort: base.k + data.sort } })),
+        ...lots3.map((data) => ({ kind: 'lot' as const, data })),
+        ...asks3.map((data) => ({ kind: 'lot_ask' as const, data })),
       ]);
+      // The sheet never says which donor gave which article: propose the pairs, never link silently.
+      const after: BudgetDoc = { ...doc, lots: [...doc.lots, ...lots3], lotAsks: [...doc.lotAsks, ...asks3] };
+      if (proposeAskMatches(after).length) showMatches(after);
       const poste = doc.settings.postes.find((p) => p.id === (line?.poste ?? 'loto'));
       const oldNums = poste ? doc.pieces.some((p) => p.num?.startsWith(`${doc.settings.editionCode}${poste.code}`)) : true;
       let codeNote = '';
@@ -132,6 +181,11 @@ export function LotsView({ api, open, opened }: ViewProps) {
         </td>
         <td>
           <span className={`chip ${a.source === 'don' ? 'is-ok' : ''}`}>{lotSourceLabel[a.source]}</span>
+          {donWithoutAsk(doc, a) && (
+            <span className="chip is-warn" title="Ce don n’est relié à aucune démarche : ouvrir l’article pour en choisir une">
+              sans démarche
+            </span>
+          )}
         </td>
         <td>
           <span className={`chip ${a.state === 'recu' ? 'is-ok' : a.state === 'idee' ? 'is-warn' : ''}`}>{lotStateLabel[a.state]}</span>
@@ -307,11 +361,71 @@ export function LotsView({ api, open, opened }: ViewProps) {
             {asks.filter((a) => a.state === 'accorde').length} accordé(s), {asks.filter((a) => a.state === 'envoye').length} en attente de réponse,{' '}
             {asks.filter((a) => a.state === 'afaire').length} à contacter
           </span>
+          {bareAsks.length > 0 && <span className="chip is-warn">{bareAsks.length} accordé(s) sans article</span>}
+          {freeDons.length > 0 && <span className="chip is-warn">{freeDons.length} don(s) sans démarche</span>}
           <span style={{ flex: 1 }} />
+          {freeDons.length > 0 && (
+            <button className="btn is-small" onClick={() => showMatches(doc)} title="Propose, pour chaque don sans démarche, la démarche dont le donateur porte le même nom">
+              Rapprocher dons et démarches
+            </button>
+          )}
           <button className="btn is-primary is-small" onClick={() => api.save('lot_ask', { id: newId('LA'), donor: 'Nouveau donateur', what: '', contact: '', state: 'afaire', sent: '', value: null, note: '', sort: nextSort(doc.lotAsks) })}>
             + Démarche
           </button>
         </div>
+        {matches && (
+          <div className="bud-matches">
+            {matches.length === 0 ? (
+              <p className="bud-faint">
+                Aucun rapprochement trouvé par le nom du donateur. Chaque don se relie à la main, depuis sa fiche ou par « Lier un article » sur la démarche.
+              </p>
+            ) : (
+              <>
+                <p className="bud-faint">Rapprochements proposés par le nom du donateur. Décocher ce qui ne va pas ensemble, puis valider : rien n’est relié avant.</p>
+                <table className="bud-table">
+                  <tbody>
+                    {matches.map((m) => (
+                      <tr key={m.lot.id}>
+                        <td style={{ width: 24 }}>
+                          <input
+                            type="checkbox"
+                            checked={ticked.has(m.lot.id)}
+                            onChange={(e) => {
+                              const next = new Set(ticked);
+                              if (e.target.checked) next.add(m.lot.id);
+                              else next.delete(m.lot.id);
+                              setTicked(next);
+                            }}
+                          />
+                        </td>
+                        <td>
+                          {m.lot.name}
+                          {m.lot.supplier && <span className="bud-faint"> ({m.lot.supplier})</span>}
+                        </td>
+                        <td className="bud-faint">↔</td>
+                        <td>
+                          {m.ask.donor}
+                          {m.ask.what && <span className="bud-faint"> : {m.ask.what}</span>}
+                        </td>
+                        <td className="bud-faint">mot commun : {m.words.join(', ')}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </>
+            )}
+            <div className="bud-lotadd">
+              {matches.length > 0 && (
+                <button className="btn is-primary is-small" disabled={!ticked.size} onClick={() => void applyMatches()}>
+                  Relier {ticked.size} don(s)
+                </button>
+              )}
+              <button className="btn is-small" onClick={() => setMatches(null)}>
+                {matches.length ? 'Annuler' : 'OK'}
+              </button>
+            </div>
+          </div>
+        )}
         <div className="bud-scroll">
           <table className="bud-table">
             <thead>
@@ -328,7 +442,8 @@ export function LotsView({ api, open, opened }: ViewProps) {
             </thead>
             <tbody>
               {asks.map((a) => {
-                const made = doc.lots.filter((x) => x.askId === a.id);
+                const made = lotsOfAsk(doc, a.id);
+                const placed = sum(made.filter(lotActive), (x) => x.value);
                 return (
                   <tr key={a.id}>
                     <td>
@@ -354,28 +469,38 @@ export function LotsView({ api, open, opened }: ViewProps) {
                     </td>
                     <td className="bud-r">
                       <NumField value={a.value} allowEmpty placeholder="·" onCommit={(v) => setAsk(a, { value: v })} width={70} />
+                      {made.length > 0 && (
+                        <div className={a.value != null && Math.abs(placed - a.value) > 0.005 ? 'bud-askgap' : 'bud-faint'} title="La valeur des articles venus de cette démarche">
+                          placé {eur2(placed)}
+                        </div>
+                      )}
                     </td>
                     <td>
                       <TextField value={a.note} onCommit={(v) => setAsk(a, { note: v })} />
                     </td>
                     <td style={{ whiteSpace: 'nowrap' }}>
-                      {a.state === 'accorde' &&
-                        (made.length ? (
-                          <span className="bud-link" onClick={() => open({ kind: 'lot', id: made[0]!.id })}>
-                            {made.length} article(s)
-                          </span>
-                        ) : (
-                          <button className="btn is-small" onClick={() => addArticle(null, a)} title="Crée l’article du don, à placer ensuite dans un gain">
+                      {made.length > 0 && (
+                        <span className="bud-link" onClick={() => open({ kind: 'lot', id: made[0]!.id })} title={made.map((x) => x.name).join(', ')}>
+                          {made.length} article(s)
+                        </span>
+                      )}
+                      {askWithoutLot(doc, a) && (
+                        <>
+                          <span className="chip is-warn">accordé, sans article</span>{' '}
+                          <button className="btn is-small" onClick={() => addArticle(null, a)} title="Crée l’article du don, à placer ensuite dans une manche">
                             Créer l’article
                           </button>
-                        ))}{' '}
-                      <button
-                        className="btn is-small"
-                        title="Supprimer la démarche"
-                        onClick={() => {
-                          if (window.confirm(`Supprimer la démarche auprès de « ${a.donor} » ?`)) api.remove('lot_ask', a.id);
-                        }}
-                      >
+                        </>
+                      )}{' '}
+                      {a.state !== 'refuse' && freeDons.length > 0 && (
+                        <Select
+                          className="bud-asklink"
+                          value=""
+                          options={[['', 'Lier un article…'], ...freeDons.map((x) => [x.id, `${x.name}${x.supplier ? ` (${x.supplier})` : ''}`] as const)]}
+                          onChange={(v) => v && linkLot(v, a.id)}
+                        />
+                      )}{' '}
+                      <button className="btn is-small" title="Supprimer la démarche" onClick={() => removeAsk(a)}>
                         ✕
                       </button>
                     </td>

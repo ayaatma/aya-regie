@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { readLots } from './imports.ts';
-import { defaultDoc, linkInfo, lotsByPartie, lotsUnassigned, alerts, type BudgetDoc, type ToolFacts } from './model.ts';
+import { askWithoutLot, defaultDoc, donWithoutAsk, linkInfo, lotsByPartie, lotsUnassigned, alerts, matchWords, proposeAskMatches, type BudgetDoc, type LotArticle, type LotAsk, type ToolFacts } from './model.ts';
 
 // Invented rows in the shape of a « Lots_partie » sheet.
 const SHEET = [
@@ -47,4 +47,29 @@ test('lots: cost linked to the budget, cancelled ones left out, old partie budge
   assert.ok(!alerts(capped, facts).some((a) => a.text.includes('Partie 1 - Test')));
   const noGain = { ...doc, lotGains: doc.lotGains.slice(1) };
   assert.equal(lotsUnassigned(noGain).length, 3);
+});
+
+test('dons and démarches: gaps marked, pairs proposed by the donor name, refused and ties left out', () => {
+  const lot = (id: string, name: string, supplier: string, extra: Partial<LotArticle> = {}): LotArticle => ({ id, gainId: null, name, qty: 1, value: 50, cost: 0, source: 'don', supplier, askId: null, state: 'commande', num: '', remark: '', sort: 0, ...extra });
+  const ask = (id: string, donor: string, state: LotAsk['state'] = 'accorde'): LotAsk => ({ id, donor, what: '', contact: '', state, sent: '', value: null, note: '', sort: 0 });
+  const doc: BudgetDoc = {
+    ...defaultDoc('2026-12-05T18:00:00'),
+    lots: [
+      lot('L1', '2 pass Festival Zébulon', ''),
+      lot('L2', 'Une lampe', 'Atelier Brindille'),
+      lot('L3', 'Un sac', 'Boutique Nord'),
+      lot('L4', 'Un pull', 'Marque Sud', { askId: 'K9' }),
+      lot('L5', 'Un vélo', '', { source: 'achat', cost: 20 }),
+      lot('L6', 'Places Ondine', '', { state: 'annule' }),
+      lot('L7', 'Places Hirondelle', ''),
+    ],
+    lotAsks: [ask('K1', 'Zébulon Trance Festival'), ask('K2', 'atelier brindille'), ask('K3', 'Boutique Nord', 'refuse'), ask('K4', 'Ondine'), ask('K5', 'Hirondelle Est'), ask('K6', 'Hirondelle Ouest')],
+  };
+  // L4 points at a deleted démarche: no link. L5 is bought, L6 cancelled: never marked.
+  assert.deepEqual(doc.lots.filter((a) => donWithoutAsk(doc, a)).map((a) => a.id), ['L1', 'L2', 'L3', 'L4', 'L7']);
+  assert.deepEqual(doc.lotAsks.filter((k) => askWithoutLot(doc, k)).map((k) => k.id), ['K1', 'K2', 'K4', 'K5', 'K6']);
+  const m = proposeAskMatches(doc);
+  // Accents and case ignored; « festival », « pass » and digits never pair; K3 refused, L7 ties K5 and K6.
+  assert.deepEqual(m.map((x) => [x.lot.id, x.ask.id, x.words.join(' ')]), [['L1', 'K1', 'zebulon'], ['L2', 'K2', 'atelier brindille']]);
+  assert.deepEqual([...matchWords('2 Pass Festival Ébène')], ['ebene']);
 });

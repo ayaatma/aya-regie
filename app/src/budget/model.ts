@@ -1116,6 +1116,68 @@ export function lotsUnassigned(doc: BudgetDoc): LotArticle[] {
   return doc.lots.filter((a) => !a.gainId || !gains.has(a.gainId)).sort(bySort);
 }
 
+// Dons and démarches (2026-12-05): two objects on purpose. A démarche lives before any article
+// (à contacter, refusé) and one démarche may give several articles; an article in don points at
+// its démarche through `askId`. A link to a deleted démarche counts as no link.
+
+/** The démarche an article came from, if it still exists. */
+export const askOf = (doc: BudgetDoc, a: LotArticle): LotAsk | undefined => (a.askId ? doc.lotAsks.find((k) => k.id === a.askId) : undefined);
+
+/** The articles a démarche gave, cancelled ones included (they show struck through). */
+export const lotsOfAsk = (doc: BudgetDoc, askId: string): LotArticle[] => doc.lots.filter((a) => a.askId === askId).sort(bySort);
+
+/** A don that still counts and has no démarche. Spontaneous gifts are allowed: this only marks them. */
+export const donWithoutAsk = (doc: BudgetDoc, a: LotArticle): boolean => a.source === 'don' && lotActive(a) && !askOf(doc, a);
+
+/** A démarche granted that no article (still counting) came from yet. */
+export const askWithoutLot = (doc: BudgetDoc, k: LotAsk): boolean => k.state === 'accorde' && !doc.lots.some((a) => a.askId === k.id && lotActive(a));
+
+const MATCH_STOP = new Set(['festival', 'festivals', 'fest', 'pass', 'place', 'places', 'billet', 'billets', 'entree', 'entrees', 'lot', 'lots', 'don', 'les', 'des', 'une', 'pour', 'avec', 'jours', 'jour', 'bon', 'achat', 'asso', 'association', 'the']);
+
+/** The words of a name that can tell one donor from another: no accent, case, digit or filler word. */
+export function matchWords(s: string): Set<string> {
+  const words = s
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length >= 3 && !/^\d+$/.test(w) && !MATCH_STOP.has(w));
+  return new Set(words);
+}
+
+export interface AskMatch {
+  lot: LotArticle;
+  ask: LotAsk;
+  /** The words the two share, to show why they were paired. */
+  words: string[];
+}
+
+/**
+ * Proposes a démarche for each don that has none, by the donor's name found in the article's
+ * donor or name (« Hadra Trance Festival » ↔ « 2 pass Hadra »). A refused démarche is never
+ * proposed; when two démarches tie, nothing is proposed. Only a proposal: the régie validates.
+ */
+export function proposeAskMatches(doc: BudgetDoc): AskMatch[] {
+  const asks = doc.lotAsks.filter((k) => k.state !== 'refuse').map((k) => ({ k, w: matchWords(k.donor) }));
+  const out: AskMatch[] = [];
+  for (const lot of [...doc.lots].sort(bySort)) {
+    if (!donWithoutAsk(doc, lot)) continue;
+    const lw = matchWords(`${lot.supplier} ${lot.name}`);
+    let best: { k: LotAsk; words: string[] } | null = null;
+    let tie = false;
+    for (const { k, w } of asks) {
+      const words = [...w].filter((x) => lw.has(x));
+      if (!words.length) continue;
+      if (!best || words.length > best.words.length) {
+        best = { k, words };
+        tie = false;
+      } else if (words.length === best.words.length) tie = true;
+    }
+    if (best && !tie) out.push({ lot, ask: best.k, words: best.words });
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------------------
 // Links: what the tool says a linked line is worth
 // ---------------------------------------------------------------------------
