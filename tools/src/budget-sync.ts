@@ -43,7 +43,7 @@ import {
   type StaffPerson,
   type StaffStatus,
 } from '../../app/src/budget/model.ts';
-import { norm, readJournal, readLots } from '../../app/src/budget/sheets.ts';
+import { norm, readJournal, readLots, type LotBuy } from '../../app/src/budget/sheets.ts';
 import { cellNumber, cellText, colIndex, type Cell, type Sheet } from './xlsx.js';
 
 export type Kind = 'settings' | 'line' | 'piece' | 'staff' | 'artist' | 'merch' | 'lot_partie' | 'lot_gain' | 'lot' | 'lot_ask';
@@ -514,7 +514,7 @@ export function syncBudget(input: SyncInput): SyncPlan {
       }
     }
     const linesHere = allLines.filter((l) => l.poste === posteId && l.side === 'c');
-    for (const p of read.pieces) {
+    for (const p of mergeByNum(read.pieces, piecesSection)) {
       if (!p.num) {
         piecesSection.push(`« ${p.name} » (${eur(p.amount)}, onglet ${sheet.name}) n’a pas de numéro : non reprise.`);
         continue;
@@ -601,13 +601,36 @@ export function syncBudget(input: SyncInput): SyncPlan {
       piecesSection.push(`${p.num} « ${p.name} » ${eur(p.amount)} ajoutée sur « ${line?.label ?? 'À classer'} »${best ? '' : ' (ligne devinée, à vérifier)'}.`);
     }
   }
+  const lotsLineId = allLines.find((l) => l.mode === 'lien' && l.link?.source === 'lots')?.id;
   for (const p of doc.pieces) {
-    if (p.num && !seenNums.has(p.num)) piecesSection.push(`${p.num} « ${p.name} » ${eur(p.amount)} : dans l’outil, pas dans la feuille ; laissée telle quelle.`);
+    // The lots' pieces come from their own sheet, below.
+    if (p.num && !seenNums.has(p.num) && (!lotsLineId || p.lineId !== lotsLineId)) piecesSection.push(`${p.num} « ${p.name} » ${eur(p.amount)} : dans l’outil, pas dans la feuille ; laissée telle quelle.`);
   }
 
   // ---- Lots -----------------------------------------------------------------
   const lotsSheet = sheetOf(sheets, 'lots');
-  if (lotsSheet) syncLots(lotsSheet, doc, settings, write, del, corrections, section('Lots du loto'), () => (settingsChanged = true));
+  if (lotsSheet) {
+    const lotsItems = section('Lots du loto');
+    const lp = syncLots(lotsSheet, doc, settings, write, del, corrections, lotsItems, () => (settingsChanged = true));
+    // Their pieces go on the Budget line that reads the catalogue (answer 16), matched by number.
+    const lotsLine = allLines.find((l) => l.mode === 'lien' && l.link?.source === 'lots');
+    let made = 0;
+    let changedP = 0;
+    for (const p of lp) {
+      const old = docNums.get(p.num!);
+      if (old) {
+        const next: Piece = { ...old, name: p.name, amount: p.amount, date: p.date, due: p.date || old.due, jtype: old.jtype === 'autre' ? old.jtype : p.jtype, jstate: old.file ? old.jstate : p.jstate, payer: p.payer, method: p.method, reimb: p.reimb, paidAt: p.paidAt ?? old.paidAt, lineId: old.lineId ?? lotsLine?.id ?? null };
+        if (pieceDiff(old, next).length) {
+          write('piece', next);
+          changedP++;
+        }
+      } else if (!trashNums.has(p.num!)) {
+        write('piece', { ...p, lineId: lotsLine?.id ?? null } as Piece);
+        made++;
+      }
+    }
+    if (lp.length) lotsItems.push(`Pièces des lots : ${lp.length} (une par n° de facture, un avoir par commande annulée après paiement), ${made} nouvelle(s), ${changedP} modifiée(s), sur « ${lotsLine?.label ?? 'à classer'} ».`);
+  }
 
   // ---- Merch catalogue ------------------------------------------------------
   const merchSheet = sheetOf(sheets, 'mersh', 'merch');
@@ -670,6 +693,34 @@ export function syncBudget(input: SyncInput): SyncPlan {
   return { put: [...put.values()], del, corrections, report: report.filter((s) => s.items.length) };
 }
 
+/**
+ * One piece per invoice number (2026-12-05, régie's answer 8): the rows of one order (several
+ * articles, a delivery fee) bought on one invoice are summed into one piece, its objet listing them.
+ */
+export function mergeByNum(pieces: readonly Piece[], report: string[]): Piece[] {
+  const out: Piece[] = [];
+  const at = new Map<string, number>();
+  for (const p of pieces) {
+    const i = p.num ? at.get(p.num) : undefined;
+    if (i === undefined) {
+      if (p.num) at.set(p.num, out.length);
+      out.push({ ...p });
+      continue;
+    }
+    const m = out[i]!;
+    m.amount = round2(m.amount + p.amount);
+    m.name = `${m.name}, ${p.name}`;
+    const cats = [...new Set([...(m.categories ?? []), ...(p.categories ?? [])])];
+    if (cats.length) m.categories = cats;
+    m.remark = [...new Set([m.remark, p.remark].filter(Boolean))].join(' · ');
+  }
+  for (const m of out) {
+    const n = pieces.filter((p) => p.num && p.num === m.num).length;
+    if (n > 1) report.push(`${m.num} : ${n} lignes de la feuille réunies en une pièce de ${eur(m.amount)} (une facture).`);
+  }
+  return out;
+}
+
 function pieceDiff(a: Piece, b: Piece): string[] {
   const F: Array<[keyof Piece, string]> = [
     ['name', 'objet'], ['amount', 'prix'], ['date', 'date'], ['lineId', 'ligne'], ['jtype', 'type'], ['jstate', 'justificatif'],
@@ -707,7 +758,7 @@ function syncLots(
   corrections: string[],
   items: string[],
   settingsChanged: () => void,
-): void {
+): Piece[] {
   const rows = textRows(sheet);
   // Quantities typed « 1/2 » that the sheet turned into dates.
   const hi = rows.findIndex((r) => r.some((c) => norm(c).startsWith('article du lot')));
@@ -777,6 +828,61 @@ function syncLots(
   items.push(
     `${read.parties.length} parties, ${read.gains.length} gains, ${read.lots.length} articles (${added} nouveaux, ${updated} modifiés), ${read.asks.length} demandes de dons. Les totaux sont recalculés par l’outil, pas repris de la feuille.`,
   );
+  return lotPieces(read.lots, read.buys);
+}
+
+/**
+ * The pieces of the lots (2026-12-05, régie's answer 16): one per invoice number, whatever the
+ * number of articles bought on it (answer 8: each article keeps its own row in the Lots tab). Its
+ * amount is the sum of the articles' real cost, the cancelled ones included: that is what was paid.
+ * Articles cancelled after the payment (answer 12b) add an avoir of their cost, so the line's
+ * pieces come to what the lots really cost and the bank sees both movements.
+ */
+export function lotPieces(lots: readonly LotArticle[], buys: Readonly<Record<string, LotBuy>>): Piece[] {
+  const byNum = new Map<string, LotArticle[]>();
+  for (const a of lots) if (a.num && buys[a.id]) byNum.set(a.num, [...(byNum.get(a.num) ?? []), a]);
+  const out: Piece[] = [];
+  for (const [num, arts] of byNum) {
+    const b = buys[arts[0]!.id]!;
+    const names = arts.map((a) => a.name).join(', ');
+    const base: Piece = {
+      id: newId('P'),
+      lineId: null,
+      k: 'facture',
+      name: names.length > 160 ? `${names.slice(0, 157)}…` : names,
+      amount: round2(arts.reduce((t, a) => t + a.cost, 0)),
+      date: b.date,
+      num,
+      due: b.date,
+      paid: true,
+      final: false,
+      jtype: 'facture',
+      jstate: b.waiting ? 'attente' : 'recu',
+      file: null,
+      supplier: '',
+      payer: b.payer,
+      method: b.method || (b.payer === 'asso' ? 'CB de l’association' : 'CB personnelle'),
+      ...(b.payer === 'asso' ? { paidAt: b.reimbDate || undefined } : {}),
+      reimb: b.payer === 'asso' ? null : { state: b.reimbursed ? 'fait' : 'a', date: b.reimbDate || undefined, method: b.how || undefined },
+      remark: '',
+    };
+    out.push(base);
+    const back = arts.filter((a) => a.state === 'annule' && a.cost > 0);
+    if (back.length) {
+      out.push({
+        ...base,
+        id: newId('P'),
+        name: `Commande annulée, remboursement : ${back.map((a) => a.name).join(', ')}`,
+        amount: round2(back.reduce((t, a) => t + a.cost, 0)),
+        num: `${num} avoir`,
+        jtype: 'avoir',
+        payer: 'asso',
+        method: '',
+        reimb: null,
+      });
+    }
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------

@@ -239,11 +239,26 @@ export function readStaff(
 // Lots du loto, 2026-11-21: their sheet « Lots_partie »
 // ---------------------------------------------------------------------------
 
+/** How one article was bought, from the money columns of its row (2026-12-05): its piece is built from these. */
+export interface LotBuy {
+  date: string;
+  /** 'asso', or who advanced the money. */
+  payer: string;
+  reimbursed: boolean;
+  how: string;
+  reimbDate: string;
+  method: string;
+  /** « Etat facture » en attente: the invoice is not in hand yet. */
+  waiting: boolean;
+}
+
 export interface LotsRead {
   parties: LotPartie[];
   gains: LotGain[];
   lots: LotArticle[];
   asks: LotAsk[];
+  /** By article id, for the articles that carry a piece number. */
+  buys: Record<string, LotBuy>;
   /** The code their numbers carry (LT6LOT003 → LOT). */
   code: string | null;
 }
@@ -277,6 +292,13 @@ export function readLots(rows: string[][]): LotsRead {
   const iVal = find(h, "valeur de l'article", 'valeur du lot');
   const iCost = find(h, 'cout reel');
   const iRemark = find(h, 'remarque');
+  const iDate = find(h, "date d'achat", 'date d’achat');
+  const iRemb = h.findIndex((x) => x.startsWith('rembourse'));
+  const iHow = find(h, 'si oui comment');
+  const iRembDate = find(h, 'date de remboursement');
+  const iBy = find(h, 'avance par');
+  const iMethod = find(h, 'moyen de paiement');
+  const iBill = find(h, 'etat facture');
   // The festival list: its columns are labelled anywhere above or beside the first rows.
   let iFest = -1;
   let iMail = -1;
@@ -295,6 +317,7 @@ export function readLots(rows: string[][]): LotsRead {
   const gains: LotGain[] = [];
   const lots: LotArticle[] = [];
   const asks: LotAsk[] = [];
+  const buys: Record<string, LotBuy> = {};
   let chapter = '';
   let partie: LotPartie | null = null;
   let gain: LotGain | null = null;
@@ -367,21 +390,36 @@ export function readLots(rows: string[][]): LotsRead {
     const order = norm(cell(r, iOrder));
     const remark = cell(r, iRemark);
     const qtyText = cell(r, iQty);
+    // « Commande annulé » typed in a cell left of the date (column A), or in the remark (2026-12-05).
+    const cancelled = /annul/i.test(remark) || r.slice(0, iDate > 0 ? iDate : 1).some((c) => /annul/i.test(c ?? ''));
+    const id = newId('LO');
+    if (numOk) {
+      const by = cell(r, iBy);
+      buys[id] = {
+        date: parseDate(cell(r, iDate)),
+        payer: !by || ASSO.test(by) ? 'asso' : by,
+        reimbursed: /^oui/i.test(cell(r, iRemb)),
+        how: cell(r, iHow).replace(/^-+$/, ''),
+        reimbDate: parseDate(cell(r, iRembDate)),
+        method: cell(r, iMethod).replace(/^-+$/, ''),
+        waiting: norm(cell(r, iBill)).startsWith('en attente'),
+      };
+    }
     lots.push({
-      id: newId('LO'),
+      id,
       gainId: gain?.id ?? null,
       name: art,
       qty: /^\d+$/.test(qtyText) ? Number(qtyText) : 1,
       value,
       cost: cost ?? 0,
-      // A cost of exactly 0 against a value: given, not bought.
-      source: cost === 0 && value > 0 ? 'don' : 'achat',
+      // A cost of exactly 0 against a value: given, not bought; unless it has an invoice number.
+      source: cost === 0 && value > 0 && !numOk ? 'don' : 'achat',
       supplier: '',
-      state: /annul/i.test(remark) ? 'annule' : order.startsWith('arrive') || order.startsWith('recu') ? 'recu' : order.startsWith('en attente') || order.includes('command') || numOk ? 'commande' : 'idee',
+      state: cancelled ? 'annule' : order.startsWith('arrive') || order.startsWith('recu') ? 'recu' : order.startsWith('en attente') || order.includes('command') || numOk ? 'commande' : 'idee',
       num: numOk ? num : '',
       remark,
       sort: lots.length,
     });
   }
-  return { parties, gains, lots, asks, code };
+  return { parties, gains, lots, asks, buys, code };
 }

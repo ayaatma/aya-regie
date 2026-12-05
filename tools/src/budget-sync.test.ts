@@ -5,8 +5,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import type { BudgetDoc, BudgetLine, Piece } from '../../app/src/budget/model.ts';
-import { matchAct, previsionnel, same, syncBudget } from './budget-sync.js';
+import type { BudgetDoc, BudgetLine, LotArticle, Piece } from '../../app/src/budget/model.ts';
+import { readLots } from '../../app/src/budget/sheets.ts';
+import { lotPieces, matchAct, mergeByNum, previsionnel, same, syncBudget } from './budget-sync.js';
 import { cellNumber, cellText, serialToIso, type Cell, type Sheet } from './xlsx.js';
 
 type Raw = string | number | { v?: string | number; f: string } | { v: number; date: true } | null | undefined;
@@ -203,4 +204,38 @@ test('xlsx cells: dates, numbers, text', () => {
 test('same() ignores key order and undefined keys', () => {
   assert.ok(same({ a: 1, b: { c: 2, d: undefined } }, { b: { c: 2 }, a: 1 }));
   assert.ok(!same({ a: 1 }, { a: 2 }));
+});
+
+test('one piece per invoice number: the rows of one order summed (2026-12-05)', () => {
+  const p = (name: string, amount: number, num?: string) => ({ id: name, lineId: null, k: 'facture', name, amount, date: '2026-11-28', num }) as Piece;
+  const report: string[] = [];
+  const out = mergeByNum([p('Chauffage', 79.8, 'X1'), p('Gants', 2.99, 'X1'), p('Livraison', 4.9, 'X1'), p('Seul', 10, 'X2'), p('Sans numéro', 3)], report);
+  assert.equal(out.length, 3);
+  assert.equal(out[0]!.amount, 87.69);
+  assert.equal(out[0]!.name, 'Chauffage, Gants, Livraison');
+  assert.equal(report.length, 1);
+});
+
+test('lots: one piece per number, an avoir for an order cancelled after payment, column A read', () => {
+  const rows = [
+    ['', "date d'achat", 'Remboursé', 'si oui comment', 'date de remboursement', 'Avancé par', 'Moyen de paiement', 'n° de facture', 'Etat de la commande', 'Etat facture', '', 'Article du lot associé', "Nombre de d'objet", 'Ref lot', 'Valeur max du lot à gagner', "Valeur de l'article", 'Total valeur du lot', 'Coût réel'],
+    ['', '', '', '', '', '', '', '', '', '', 'Quine', '', '', 'Q1', '100'],
+    ['', '2026-11-19', 'Oui', 'Virement', '2026-11-20', 'Camille', 'CB', 'LT6LOT001', 'Arrivée', 'Arrivée', '', 'Enceinte', '', '', '', '40', '', '35'],
+    ['', '2026-11-19', 'Oui', 'Virement', '2026-11-20', 'Camille', 'CB', 'LT6LOT001', 'Arrivée', 'Arrivée', '', 'Câble', '', '', '', '5', '', '4'],
+    ['Commande annulée', '2026-11-23', 'Non', '', '', 'Aya Atma', 'CB', 'LT6LOT002', 'En attente', 'En attente', '', 'Mini sono', '', '', '', '400', '', '432.69'],
+    ['', '2026-11-19', '', '', '', 'Aya Atma', 'CB', 'LT6LOT003', 'Arrivée', 'Arrivée', '', 'Seau', '', '', '', '11.76', '', '0'],
+  ];
+  const r = readLots(rows);
+  const seau = r.lots.find((a) => a.name === 'Seau')!;
+  assert.equal(seau.source, 'achat', 'a numbered article is bought, even at 0');
+  assert.equal(r.lots.find((a) => a.name === 'Mini sono')!.state, 'annule');
+  const pieces = lotPieces(r.lots as LotArticle[], r.buys);
+  const one = pieces.find((p) => p.num === 'LT6LOT001')!;
+  assert.equal(one.amount, 39);
+  assert.equal(one.payer, 'Camille');
+  assert.equal(one.reimb?.state, 'fait');
+  assert.equal(pieces.find((p) => p.num === 'LT6LOT002')!.amount, 432.69);
+  const avoir = pieces.find((p) => p.num === 'LT6LOT002 avoir')!;
+  assert.equal(avoir.jtype, 'avoir');
+  assert.equal(avoir.amount, 432.69);
 });
