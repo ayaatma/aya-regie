@@ -1945,11 +1945,8 @@ export function alerts(doc: BudgetDoc, facts: ToolFacts): Alert[] {
   }
   const bons = internalPieces(doc).toValidate;
   if (bons.length) out.push({ level: 'warn', text: `${bons.length} bon(s) de caisse à faire valider par un deuxième membre`, target: { tab: 'budget-depenses' } });
-  for (const ps of lotsByPartie(doc)) {
-    if (ps.partie.budget != null && ps.t.cost > ps.partie.budget + 0.005) {
-      out.push({ level: 'bad', text: `Lots, ${ps.partie.name} : ${fmtEur2(ps.t.cost)} dépensés pour un budget de ${fmtEur2(ps.partie.budget)}`, target: { tab: 'budget-lots' }, group: { key: 'lots', title: 'Lots : budget de partie dépassé' } });
-    }
-  }
+  // The partie's own cost budget left the screen on 2026-12-05 (its budget is now the sum of its
+  // manches' value budgets): no alert may rest on a figure nobody can see or change any more.
   for (const l of doc.lines) {
     if (l.mode === 'lien' && l.link && !l.link.useLinked && l.amount > 0) {
       const v = linkInfo(doc, facts, l.link).value;

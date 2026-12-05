@@ -120,7 +120,7 @@ const KIND_FR: Record<Kind, string> = {
   artist: 'le contrat d’artiste',
   merch: 'l’article',
   lot_partie: 'la partie',
-  lot_gain: 'le gain',
+  lot_gain: 'la manche',
   lot: 'le lot',
   lot_ask: 'la demande de don',
   caisse: 'la caisse',

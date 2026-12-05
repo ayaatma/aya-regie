@@ -55,8 +55,11 @@ export function partsLabel(parts: ReadonlySet<ConduiteAudience> | undefined): st
 }
 
 /**
- * The button itself. `always`: drawn even with nothing written (a pole's name, the pane); faint
- * then. Otherwise only when a text exists (on a créneau's box).
+ * The button itself. Nothing written: a grey pencil in outline; something written: the coloured
+ * « 📝 » (2026-12-05, so a glance down the poles says which ones carry a note). Emptying the text
+ * deletes it (`writeConduite`), so the pencil comes back by itself.
+ * `always`: the empty pencil is always visible (a pole's name, the pane). Otherwise (a créneau's
+ * box) it shows only while the pointer is over the box.
  */
 export function ConduiteButton({
   kind,
@@ -77,11 +80,10 @@ export function ConduiteButton({
   if (!context) return null;
   const parts = context.partsOf(kind, targetKey);
   const has = parts !== undefined && parts.size > 0;
-  if (!always && !has) return null;
   return (
     <button
       type="button"
-      className={`${className}${has ? ' has-text' : ''}`}
+      className={`${className}${has ? ' has-text' : ' is-empty'}${!always && !has ? ' is-hover-only' : ''}`}
       title={`Conduite de ${title} (${partsLabel(parts)})`}
       aria-label={`Conduite de ${title}`}
       onPointerDown={(event) => event.stopPropagation()}
@@ -91,7 +93,18 @@ export function ConduiteButton({
         context.open({ kind, key: targetKey, title });
       }}
     >
-      📝{label ? ` ${label}` : ''}
+      {has ? '📝' : <EmptyNoteIcon />}
+      {label ? ` ${label}` : ''}
     </button>
+  );
+}
+
+/** A pencil in outline, in the faint ink: the « no note yet » of the 📝. */
+function EmptyNoteIcon() {
+  return (
+    <svg className="conduite-empty-icon" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" strokeLinecap="round">
+      <path d="M10.5 2.5l3 3-8 8H2.5v-3z" />
+      <path d="M9 4l3 3" />
+    </svg>
   );
 }

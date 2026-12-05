@@ -2386,7 +2386,9 @@ export function GridScreen({
           onScroll={keepScroll}
           onClick={(event) => {
             const target = event.target as HTMLElement;
-            if (target.closest('.box, button, [role="button"]')) return;
+            // A créneau selects itself on its own click (its name, its background between boxes):
+            // clearing here undid that in the same event, so a click on a name did nothing (2026-12-05).
+            if (target.closest('.box, .shift, button, [role="button"]')) return;
             clearSelection();
           }}
           /*

@@ -15,7 +15,7 @@ import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { breakEven, categoryShares, ctxOf, entriesOf, linkInfo, metC, metP, needsReimb, scaledCtx, scenarioOf, signed, sum, totals, type Alert, type CategoryShare } from '../model.ts';
 import type { Open, ViewProps } from '../BudgetScreen.tsx';
 import { dateFr, eur, eur2, Kpi, pct, sgn } from '../useBudget.tsx';
-import { askCategory } from './Budget.tsx';
+import { askCategory, askFilter, PieceCounters } from './Budget.tsx';
 import { CertBar, Legend, StatusBadge } from './common.tsx';
 
 type GoOpen = (screen: string, then?: Open) => void;
@@ -95,6 +95,15 @@ export function SyntheseView({ api, open, alerts, goOpen }: ViewProps & { alerts
           {be && doc.settings.jaugeSoir > 0 && be > doc.settings.jaugeSoir ? (facts.lotoMode ? 'au-delà de la jauge soirée' : 'au-delà de la jauge') : `mix et paniers du scénario ${base.name}`}
         </Kpi>
       </div>
+
+      {/* The pieces' counters, here since 2026-12-05: a click opens the Budget on that filter. */}
+      <PieceCounters
+        doc={doc}
+        onPick={(f) => {
+          askFilter(f);
+          goOpen('budget-depenses');
+        }}
+      />
 
       <div className="bud-grid g2">
         <div className="screen-card bud-pad">

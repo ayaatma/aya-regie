@@ -1081,6 +1081,9 @@ button {
 .shift-name {
   flex: 0 0 auto;
   box-sizing: border-box;
+  /* A click on the name selects the créneau (2026-12-05): no text cursor, no text selection. */
+  cursor: pointer;
+  user-select: none;
   padding: 2px 4px;
   font-size: 11px;
   font-weight: 600;
@@ -1095,6 +1098,8 @@ button {
 }
 
 .shift-name.is-input {
+  cursor: text;
+  user-select: text;
   display: block;
   width: 100%;
   resize: none;
@@ -9546,7 +9551,10 @@ span.is-plain-mail {
   content: attr(data-placeholder);
 }
 
-/* The 📝 beside a pole's name and on a créneau that has a text. */
+/*
+ * The note beside a pole's name and on a créneau (2026-12-05): the coloured 📝 once a text is
+ * written, a grey pencil in outline before (ConduiteButton).
+ */
 .conduite-btn {
   flex: 0 0 auto;
   padding: 0 2px;
@@ -9555,16 +9563,23 @@ span.is-plain-mail {
   font-size: 12px;
   line-height: 1;
   cursor: pointer;
-  opacity: 0.35;
 }
 
-.conduite-btn.has-text {
-  opacity: 1;
+.conduite-btn.is-empty,
+.shift-conduite.is-empty,
+.conduite-pane-btn.is-empty {
+  color: var(--ink-faint);
 }
 
-.conduite-btn:hover,
-.conduite-btn:focus-visible {
-  opacity: 1;
+.conduite-btn.is-empty:hover,
+.conduite-btn.is-empty:focus-visible,
+.shift-conduite.is-empty:hover {
+  color: var(--accent);
+}
+
+.conduite-empty-icon {
+  display: inline-block;
+  vertical-align: -1px;
 }
 
 .shift-conduite {
@@ -9580,6 +9595,21 @@ span.is-plain-mail {
   font-size: 11px;
   line-height: 1;
   cursor: pointer;
+}
+
+.shift-conduite.is-empty {
+  border-color: var(--line-strong);
+}
+
+/* On a créneau's box, the empty pencil only while the pointer is over the box. */
+.shift-conduite.is-hover-only {
+  display: none;
+}
+
+.shift:hover > .shift-conduite.is-hover-only,
+.phase-event-block:hover > .shift-conduite.is-hover-only,
+.shift-conduite.is-hover-only:focus-visible {
+  display: block;
 }
 
 /* On the personal page: « 📝 Info », pulsing until it has been opened once. */
@@ -10280,13 +10310,25 @@ span.is-plain-mail {
 .bud-input.is-short { width: 90px; }
 .bud-input.is-grow { flex: 1; }
 /* Budget > Lots du loto (2026-11-21) */
-.bud-lotpartie { border-top: 2px solid var(--line-strong); }
-.bud-lotpartie:first-of-type { border-top: 0; }
+/* 2026-12-05: each partie its own card, apart from the next, in its own tint (--partie, Lots.tsx). */
+.bud-lotpartie { --partie: var(--line-strong); border-left: 4px solid var(--partie); margin-bottom: 14px; }
+.bud-lotpartie-head { background: color-mix(in srgb, var(--partie) 12%, var(--surface)); }
+.bud-lotpartie .bud-table tr.is-group td { background: color-mix(in srgb, var(--partie) 6%, var(--surface-sunken)); }
 .bud-lotpartie .bud-toolbar .bud-input.is-title { width: auto; flex: 0 1 260px; }
 .bud-lotgain td { cursor: default; }
-.bud-lotgain .bud-input { width: 150px; margin-right: 6px; }
+.bud-lotline { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.bud-lotgain .bud-input { width: 150px; }
 .bud-lotgain .bud-input.bud-lotref { width: 80px; font-weight: 400; }
-.bud-lotgain .btn { margin-left: 6px; }
+.bud-lotgain .bud-num .bud-input { width: 70px; }
+.bud-lotline .chip { margin-left: 6px; }
+/* The ✕ of a partie and of a manche: small, no frame, a dark red. */
+.bud-lotx { border: 0; background: none; padding: 0 3px; font: inherit; font-size: 12px; line-height: 1; color: color-mix(in srgb, var(--rouge) 75%, var(--ink)); opacity: 0.7; cursor: pointer; }
+.bud-lotx:hover, .bud-lotx:focus-visible { opacity: 1; }
+.bud-lottotal td { font-weight: 650; border-top: 1px solid var(--line-strong); border-bottom: 0; background: color-mix(in srgb, var(--partie) 4%, var(--surface)); }
+.bud-lotadd { display: flex; gap: 8px; align-items: center; margin: 0 0 16px; }
+.bud-askstate.is-warn { border-color: var(--orange-clair); background: var(--orange-clair-bg); }
+.bud-askstate.is-ok { border-color: var(--ok); background: var(--ok-bg); color: var(--ok); }
+.bud-askstate.is-bad { border-color: var(--rouge); background: var(--rouge-bg); color: var(--rouge); }
 textarea.bud-input { width: 100%; box-sizing: border-box; }
 .bud-input:disabled { background: var(--surface-sunken); border-style: dashed; }
 .bud-num { display: inline-flex; align-items: center; gap: 3px; }
@@ -10393,6 +10435,9 @@ textarea.bud-input { width: 100%; box-sizing: border-box; }
 .bud-radio label { display: flex; gap: 8px; align-items: flex-start; padding: 7px 9px; border: 1px solid var(--line); border-radius: var(--radius); cursor: pointer; }
 .bud-radio label.is-on { border-color: var(--accent); background: var(--accent-soft); }
 .bud-check { display: inline-flex; gap: 5px; align-items: center; font-size: 12.5px; }
+/* The Budget's « Filtre » list (2026-12-05); outlined in the accent while a filter is on. */
+.bud-filter { display: inline-flex; gap: 6px; align-items: center; }
+.bud-filter.is-on .select { border-color: var(--accent); background: var(--accent-soft); }
 .bud-checks-list { display: flex; flex-direction: column; gap: 6px; }
 .bud-internal { max-width: 640px; margin-top: 10px; padding: 10px 12px; border: 1px dashed var(--line); border-radius: var(--radius); }
 .bud-src { border: 1px solid var(--accent); border-radius: var(--radius); padding: 10px; background: var(--surface); margin-top: 6px; }

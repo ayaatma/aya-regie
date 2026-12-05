@@ -59,6 +59,11 @@ export interface PlanningView {
   budgetCols?: Record<string, { order: string[]; hidden: string[]; widths: Record<string, number> }>;
   /** How the pieces under a Budget line are sorted (2026-11-24): a column and a direction, or none. */
   pieceSort?: { key: string; dir: 1 | -1 } | null;
+  /**
+   * « Vue avancée » of the Budget table (2026-12-05): off (absent), the columns Calcul, Incertitude,
+   * Statut, Écart and Facturé / acquis are hidden whatever the ⚙ choice; on, the ⚙ choice decides.
+   */
+  budgetAdvanced?: boolean;
   /** The succès this account has already seen on this event (2026-11-24), see components/Successes.tsx. */
   seenSuccesses?: string[];
 }

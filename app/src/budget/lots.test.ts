@@ -32,7 +32,7 @@ test('readLots: chapters, parties, gains, articles, donation requests', () => {
   assert.deepEqual(r.asks.map((a) => [a.donor, a.state, a.what, a.note]), [['Festival A', 'accorde', '', ''], ['Parc B', 'afaire', '20 places', 'Lot sensation forte']]);
 });
 
-test('lots: cost linked to the budget, cancelled ones left out, budget per partie alerted, orphans kept', () => {
+test('lots: cost linked to the budget, cancelled ones left out, old partie budget silent, orphans kept', () => {
   const r = readLots(SHEET);
   const doc: BudgetDoc = { ...defaultDoc('2026-12-05T18:00:00'), lotParties: r.parties, lotGains: r.gains, lots: r.lots, lotAsks: r.asks };
   const ps = lotsByPartie(doc)[0]!;
@@ -43,7 +43,8 @@ test('lots: cost linked to the budget, cancelled ones left out, budget per parti
   assert.equal(linkInfo(doc, facts, { source: 'lots', useLinked: true }).value, 35);
   assert.ok(doc.lines.some((l) => l.link?.source === 'lots'));
   const capped = { ...doc, lotParties: [{ ...r.parties[0]!, budget: 20 }] };
-  assert.ok(alerts(capped, facts).some((a) => a.text.includes('Partie 1 - Test')));
+  // 2026-12-05: a partie's own budget is no longer on screen, so it raises nothing.
+  assert.ok(!alerts(capped, facts).some((a) => a.text.includes('Partie 1 - Test')));
   const noGain = { ...doc, lotGains: doc.lotGains.slice(1) };
   assert.equal(lotsUnassigned(noGain).length, 3);
 });

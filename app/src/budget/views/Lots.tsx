@@ -1,12 +1,18 @@
 /**
- * Budget > Lots du loto, 2026-11-21: the prizes, built the way the game is (partie > gain >
- * article), with what each partie may cost, the value announced to the players, what was bought
- * and what was given, and the donation requests to festivals and shops. The Budget itself keeps
- * one line « Lots du loto » linked to this catalogue (its cost); the invoices stay on that line in
+ * Budget > Lots du loto, 2026-11-21: the prizes, built the way the game is (partie > manche >
+ * article), with the budget of each manche (the value its lots should reach), what was bought and
+ * what was given, and the donation requests to festivals and shops. The Budget itself keeps one
+ * line « Lots du loto » linked to this catalogue (its cost); the invoices stay on that line in
  * Pièces, the articles point at them by number.
+ *
+ * 2026-12-05 (régisseur's ToDo): a « gain » is called a manche on screen (the data keeps
+ * `LotGain`); its « valeur annoncée » is its « Budget », a VALUE (dons count), and the partie's
+ * budget is their sum. The partie's own `budget` and its `chapter` are no longer shown nor read
+ * here; both stay in the data, untouched. Each partie has its own tint and a closing row with its
+ * totals and « + Manche ».
  */
 
-import { useState, type ChangeEvent } from 'react';
+import { useState, type ChangeEvent, type CSSProperties } from 'react';
 
 import { readLots } from '../imports.ts';
 import { lotsByPartie, lotsLine, lotsUnassigned, lotTotals, newId, sum, type LotArticle, type LotAsk, type LotAskState, type LotGain, type LotPartie } from '../model.ts';
@@ -17,6 +23,8 @@ export const lotSourceLabel: Record<string, string> = { achat: 'Achat', don: 'Do
 export const lotStateLabel: Record<string, string> = { idee: 'À trouver', commande: 'Commandé ou promis', recu: 'Reçu', annule: 'Annulé' };
 const askStateLabel: Record<LotAskState, string> = { afaire: 'À contacter', envoye: 'Demande envoyée', accorde: 'Accordé', refuse: 'Refusé' };
 const askTone: Record<LotAskState, string> = { afaire: '', envoye: 'is-warn', accorde: 'is-ok', refuse: 'is-bad' };
+/** One hue per partie, in turn, so two parties side by side never share a tint. */
+const PARTIE_HUES = ['#1f6feb', '#12805a', '#b8560f', '#7048a8', '#0f7b83', '#c92a2a', '#8a6d00', '#4a5766'];
 
 export function LotsView({ api, open, opened }: ViewProps) {
   const { doc } = api;
@@ -25,11 +33,8 @@ export function LotsView({ api, open, opened }: ViewProps) {
   const loose = lotsUnassigned(doc);
   const all = lotTotals(doc.lots);
   const maxAll = sum(parties, (p) => p.maxValue);
-  const budgets = parties.filter((p) => p.partie.budget != null);
-  const budgetAll = sum(budgets, (p) => p.partie.budget ?? 0);
   const line = doc.lines.find((l) => l.mode === 'lien' && l.link?.source === 'lots');
   const asks = [...doc.lotAsks].sort((a, b) => a.sort - b.sort);
-  const chapters = [...new Set(parties.map((p) => p.partie.chapter))].filter(Boolean);
 
   const nextSort = (list: ReadonlyArray<{ sort: number }>): number => (list.length ? Math.max(...list.map((x) => x.sort)) + 1 : 0);
   const addPartie = (): void => {
@@ -38,7 +43,7 @@ export function LotsView({ api, open, opened }: ViewProps) {
   };
   const addGain = (partieId: string): void => {
     const n = doc.lotGains.filter((g) => g.partieId === partieId).length;
-    api.save('lot_gain', { id: newId('LG'), partieId, name: ['Quine', 'Double quine', 'Carton plein'][n] ?? 'Nouveau gain', ref: '', maxValue: null, sort: nextSort(doc.lotGains) });
+    api.save('lot_gain', { id: newId('LG'), partieId, name: ['Quine', 'Double quine', 'Carton plein'][n] ?? 'Nouvelle manche', ref: '', maxValue: null, sort: nextSort(doc.lotGains) });
   };
   const addArticle = (gainId: string | null, from?: LotAsk): void => {
     const a: LotArticle = {
@@ -62,13 +67,13 @@ export function LotsView({ api, open, opened }: ViewProps) {
   const removePartie = (p: LotPartie): void => {
     const gains = doc.lotGains.filter((g) => g.partieId === p.id);
     const n = doc.lots.filter((a) => gains.some((g) => g.id === a.gainId)).length;
-    if (!window.confirm(`Supprimer « ${p.name} » et ses ${gains.length} gain(s) ?${n ? ` Ses ${n} article(s) restent, dans « Articles sans gain ».` : ''}`)) return;
+    if (!window.confirm(`Supprimer « ${p.name} » et ses ${gains.length} manche(s) ?${n ? ` Ses ${n} article(s) restent, dans « Articles sans manche ».` : ''}`)) return;
     for (const g of gains) api.remove('lot_gain', g.id);
     api.remove('lot_partie', p.id);
   };
   const removeGain = (g: LotGain): void => {
     const n = doc.lots.filter((a) => a.gainId === g.id).length;
-    if (!window.confirm(`Supprimer le gain « ${g.name} » ?${n ? ` Ses ${n} article(s) restent, dans « Articles sans gain ».` : ''}`)) return;
+    if (!window.confirm(`Supprimer la manche « ${g.name} » ?${n ? ` Ses ${n} article(s) restent, dans « Articles sans manche ».` : ''}`)) return;
     api.remove('lot_gain', g.id);
   };
   const setPartie = (p: LotPartie, patch: Partial<LotPartie>): void => api.save('lot_partie', { ...p, ...patch });
@@ -109,7 +114,7 @@ export function LotsView({ api, open, opened }: ViewProps) {
       }
       const skipped = read.parties.length - parties2.length;
       setNote(
-        `${parties2.length} partie(s), ${gains2.length} gain(s), ${lots2.length} article(s) et ${asks2.length} démarche(s) importés${skipped ? `, ${skipped} partie(s) déjà là laissée(s) telle(s) quelle(s)` : ''}. Les coûts et la provenance (achat ou don) sont devinés depuis le tableau : à vérifier.${codeNote}`,
+        `${parties2.length} partie(s), ${gains2.length} manche(s), ${lots2.length} article(s) et ${asks2.length} démarche(s) importés${skipped ? `, ${skipped} partie(s) déjà là laissée(s) telle(s) quelle(s)` : ''}. Les coûts et la provenance (achat ou don) sont devinés depuis le tableau : à vérifier.${codeNote}`,
       );
     } catch (error) {
       api.setProblem((error as Error).message);
@@ -148,10 +153,10 @@ export function LotsView({ api, open, opened }: ViewProps) {
     <>
       <div className="bud-grid g4">
         <Kpi title="Valeur des lots" value={eur(all.value)}>
-          {maxAll ? `${eur(maxAll)} annoncés aux joueurs` : 'valeur affichée aux joueurs'}
+          {maxAll ? `budget des manches : ${eur(maxAll)}` : 'aucun budget de manche fixé'}
         </Kpi>
-        <Kpi title="Coût réel" value={eur(all.cost)} tone={budgets.length && all.cost > budgetAll ? 'neg' : undefined}>
-          {budgets.length ? `budget des parties : ${eur(budgetAll)}` : 'aucun budget par partie fixé'}
+        <Kpi title="Coût réel" value={eur(all.cost)}>
+          ce que l’association paie
         </Kpi>
         <Kpi title="Reçus en don" value={eur(all.donated)}>
           contributions en nature, au Bilan
@@ -178,121 +183,121 @@ export function LotsView({ api, open, opened }: ViewProps) {
         </p>
       )}
 
-      <div className="screen-card">
-        <div className="bud-toolbar">
-          <strong>Parties</strong>
-          {chapters.length > 1 &&
-            chapters.map((c) => {
-              const ps = parties.filter((p) => p.partie.chapter === c);
-              const cost = sum(ps, (p) => p.t.cost);
-              const bud = ps.filter((p) => p.partie.budget != null);
-              return (
-                <span key={c} className="chip" title="Valeur des lots / annoncée, coût / budget">
-                  {c} : {eur(sum(ps, (p) => p.t.value))} / {eur(sum(ps, (p) => p.maxValue))}, coût {eur(cost)}
-                  {bud.length ? ` / ${eur(sum(bud, (p) => p.partie.budget ?? 0))}` : ''}
-                </span>
-              );
-            })}
-          <span style={{ flex: 1 }} />
-          <label className="btn is-small" title="Le tableau des lots exporté en CSV depuis Google Sheets : parties, gains, articles, festivals sollicités">
-            Importer le tableau des lots (CSV)…
-            <input type="file" accept=".csv,text/csv" hidden onChange={(e) => void importFile(e)} />
-          </label>
-          <button className="btn is-primary is-small" onClick={addPartie}>
-            + Partie
-          </button>
+      {parties.length === 0 && (
+        <div className="screen-card">
+          <p className="panel-sub bud-pad">Aucune partie. Créer les parties à la main, ou importer le tableau des lots.</p>
         </div>
-        {parties.length === 0 && <p className="panel-sub bud-pad">Aucune partie. Créer les parties à la main, ou importer le tableau des lots.</p>}
-        {parties.map((ps) => {
-          const over = ps.partie.budget != null && ps.t.cost > ps.partie.budget + 0.005;
-          return (
-            <div key={ps.partie.id} className="bud-lotpartie">
-              <div className="bud-toolbar">
-                <TextField value={ps.partie.name} onCommit={(v) => setPartie(ps.partie, { name: v || ps.partie.name })} className="is-title" />
-                <TextField value={ps.partie.chapter} onCommit={(v) => setPartie(ps.partie, { chapter: v.trim() })} placeholder="Chapitre" />
-                <span className="bud-faint">Budget</span>
-                <NumField value={ps.partie.budget} allowEmpty placeholder="aucun" onCommit={(v) => setPartie(ps.partie, { budget: v })} width={80} />
-                <span className="bud-faint">€</span>
-                <span style={{ flex: 1 }} />
-                <span className="chip" title="Valeur des articles / valeur annoncée pour les gains de la partie">
-                  Valeur {eur(ps.t.value)}
-                  {ps.maxValue ? ` / ${eur(ps.maxValue)}` : ''}
+      )}
+      {parties.map((ps, i) => {
+        const short = ps.maxValue > 0 && ps.t.value < ps.maxValue - 0.005;
+        return (
+          <div key={ps.partie.id} className="screen-card bud-lotpartie" style={{ '--partie': PARTIE_HUES[i % PARTIE_HUES.length] } as CSSProperties}>
+            <div className="bud-toolbar bud-lotpartie-head">
+              <TextField value={ps.partie.name} onCommit={(v) => setPartie(ps.partie, { name: v || ps.partie.name })} className="is-title" />
+              <span style={{ flex: 1 }} />
+              {ps.maxValue > 0 && (
+                <span className="chip" title="La somme des budgets de ses manches">
+                  Budget partie {eur(ps.maxValue)}
                 </span>
-                <span className={`chip ${over ? 'is-bad' : ''}`}>
-                  Coût {eur(ps.t.cost)}
-                  {ps.partie.budget != null ? ` / ${eur(ps.partie.budget)}` : ''}
-                </span>
-                <button className="btn is-small" onClick={() => addGain(ps.partie.id)}>
-                  + Gain
-                </button>
-                <button className="btn is-small is-danger" title="Supprimer la partie" onClick={() => removePartie(ps.partie)}>
-                  ✕
-                </button>
-              </div>
-              <div className="bud-scroll">
-                <table className="bud-table">
-                  <thead>
-                    <tr>
-                      <th>Gain et articles</th>
-                      <th>Provenance</th>
-                      <th>État</th>
-                      <th>Pièce</th>
-                      <th className="bud-r">Valeur</th>
-                      <th className="bud-r">Coût réel</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {ps.gains.map((gs) => {
-                      const g = gs.gain;
-                      const short = g.maxValue != null && gs.t.value < g.maxValue - 0.005;
-                      return [
-                        <tr key={g.id} className="is-group bud-lotgain">
-                          <td>
+              )}
+              <button className="bud-lotx" title="Supprimer la partie" aria-label={`Supprimer ${ps.partie.name}`} onClick={() => removePartie(ps.partie)}>
+                ✕
+              </button>
+            </div>
+            <div className="bud-scroll">
+              <table className="bud-table">
+                <thead>
+                  <tr>
+                    <th>Manche et articles</th>
+                    <th>Provenance</th>
+                    <th>État</th>
+                    <th>Pièce</th>
+                    <th className="bud-r">Valeur</th>
+                    <th className="bud-r">Coût réel</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {ps.gains.map((gs) => {
+                    const g = gs.gain;
+                    const lacks = g.maxValue != null && gs.t.value < g.maxValue - 0.005;
+                    return [
+                      <tr key={g.id} className="is-group bud-lotgain">
+                        <td>
+                          <div className="bud-lotline">
+                            <button className="bud-lotx" title="Supprimer la manche" aria-label={`Supprimer ${g.name}`} onClick={() => removeGain(g)}>
+                              ✕
+                            </button>
                             <TextField value={g.name} onCommit={(v) => setGain(g, { name: v || g.name })} />
                             <TextField value={g.ref} onCommit={(v) => setGain(g, { ref: v.trim() })} placeholder="réf." className="bud-lotref" />
-                          </td>
-                          <td colSpan={3}>
-                            <span className="bud-faint">Valeur annoncée </span>
-                            <NumField value={g.maxValue} allowEmpty placeholder="·" onCommit={(v) => setGain(g, { maxValue: v })} width={70} />
-                            <span className="bud-faint"> €</span>
-                            {short && <span className="chip is-warn"> manque {eur(g.maxValue! - gs.t.value)}</span>}
+                          </div>
+                        </td>
+                        <td colSpan={3}>
+                          <div className="bud-lotline">
+                            <span className="bud-faint" title="La valeur que les lots de cette manche doivent atteindre, dons compris">
+                              Budget
+                            </span>
+                            <span className="bud-num">
+                              <NumField value={g.maxValue} allowEmpty placeholder="·" onCommit={(v) => setGain(g, { maxValue: v })} width={70} />
+                              <span className="bud-unit">€</span>
+                            </span>
+                            {lacks && <span className="chip is-warn">manque {eur(g.maxValue! - gs.t.value)}</span>}
                             <button className="btn is-small" onClick={() => addArticle(g.id)}>
                               + Article
                             </button>
-                            <button className="btn is-small" title="Supprimer le gain" onClick={() => removeGain(g)}>
-                              ✕
-                            </button>
-                          </td>
-                          <td className="bud-r">{eur2(gs.t.value)}</td>
-                          <td className="bud-r">{eur2(gs.t.cost)}</td>
-                        </tr>,
-                        ...gs.articles.map(articleRow),
-                      ];
-                    })}
-                    {ps.gains.length === 0 && (
-                      <tr>
-                        <td colSpan={6} className="bud-faint">
-                          Aucun gain : « + Gain » propose Quine, Double quine, Carton plein.
+                          </div>
                         </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
+                        <td className="bud-r">{eur2(gs.t.value)}</td>
+                        <td className="bud-r">{eur2(gs.t.cost)}</td>
+                      </tr>,
+                      ...gs.articles.map(articleRow),
+                    ];
+                  })}
+                  {ps.gains.length === 0 && (
+                    <tr>
+                      <td colSpan={6} className="bud-faint">
+                        Aucune manche : « + Manche » propose Quine, Double quine, Carton plein.
+                      </td>
+                    </tr>
+                  )}
+                  <tr className="bud-lottotal">
+                    <td>
+                      <button className="btn is-small" onClick={() => addGain(ps.partie.id)}>
+                        + Manche
+                      </button>
+                    </td>
+                    <td colSpan={3} className="bud-r">
+                      {short && <span className="chip is-warn">manque {eur(ps.maxValue - ps.t.value)}</span>} Total de la partie
+                    </td>
+                    <td className="bud-r" title={ps.maxValue ? `Budget partie : ${eur2(ps.maxValue)}` : undefined}>
+                      {eur2(ps.t.value)}
+                    </td>
+                    <td className="bud-r">{eur2(ps.t.cost)}</td>
+                  </tr>
+                </tbody>
+              </table>
             </div>
-          );
-        })}
-        {loose.length > 0 && (
-          <div className="bud-lotpartie">
-            <div className="bud-toolbar">
-              <strong>Articles sans gain</strong>
-              <span className="bud-faint">Un don accordé pas encore placé, ou un gain supprimé : ouvrir l’article pour choisir son gain.</span>
-            </div>
-            <table className="bud-table">
-              <tbody>{loose.map(articleRow)}</tbody>
-            </table>
           </div>
-        )}
+        );
+      })}
+      {loose.length > 0 && (
+        <div className="screen-card bud-lotpartie">
+          <div className="bud-toolbar">
+            <strong>Articles sans manche</strong>
+            <span className="bud-faint">Un don accordé pas encore placé, ou une manche supprimée : ouvrir l’article pour choisir sa manche.</span>
+          </div>
+          <table className="bud-table">
+            <tbody>{loose.map(articleRow)}</tbody>
+          </table>
+        </div>
+      )}
+      <div className="bud-lotadd">
+        <button className="btn is-primary is-small" onClick={addPartie}>
+          + Partie
+        </button>
+        <label className="btn is-small" title="Le tableau des lots exporté en CSV depuis Google Sheets : parties, manches, articles, festivals sollicités">
+          Importer le tableau des lots (CSV)…
+          <input type="file" accept=".csv,text/csv" hidden onChange={(e) => void importFile(e)} />
+        </label>
       </div>
 
       <div className="screen-card">
@@ -336,9 +341,13 @@ export function LotsView({ api, open, opened }: ViewProps) {
                       <TextField value={a.contact} onCommit={(v) => setAsk(a, { contact: v })} placeholder="mail, nom, téléphone" />
                     </td>
                     <td>
-                      <span className={`chip ${askTone[a.state]}`}>
-                        <Select value={a.state} options={Object.entries(askStateLabel) as Array<[LotAskState, string]>} onChange={(v) => setAsk(a, { state: v, sent: v === 'envoye' && !a.sent ? new Date().toISOString().slice(0, 10) : a.sent })} />
-                      </span>
+                      {/* The select wears the state's tone itself: a chip around it drew two frames (2026-12-05). */}
+                      <Select
+                        className={`bud-askstate ${askTone[a.state]}`}
+                        value={a.state}
+                        options={Object.entries(askStateLabel) as Array<[LotAskState, string]>}
+                        onChange={(v) => setAsk(a, { state: v, sent: v === 'envoye' && !a.sent ? new Date().toISOString().slice(0, 10) : a.sent })}
+                      />
                     </td>
                     <td>
                       <TextField type="date" value={a.sent} onCommit={(v) => setAsk(a, { sent: v })} />

@@ -1072,11 +1072,11 @@ export function LotDrawer({ api, id, onClose, open }: DrawerProps) {
     <Drawer title={<TextField value={a.name} onCommit={(v) => set({ name: v || a.name })} className="is-title" />} sub="Lot du loto" onClose={onClose}>
       <Section title="Place dans le jeu">
         <div className="bud-kv">
-          <span>Gain</span>
-          <Select value={gainKnown ? (a.gainId ?? '') : ''} options={[['', '(sans gain)'], ...gains]} onChange={(v) => set({ gainId: v || null })} />
+          <span>Manche</span>
+          <Select value={gainKnown ? (a.gainId ?? '') : ''} options={[['', '(sans manche)'], ...gains]} onChange={(v) => set({ gainId: v || null })} />
           <span>Quantité</span>
           <NumField value={a.qty} onCommit={(v) => set({ qty: Math.max(1, Math.round(v ?? 1)) })} width={60} />
-          <span>Valeur annoncée (pour la quantité)</span>
+          <span>Valeur (pour la quantité)</span>
           <span>
             <NumField value={a.value} onCommit={(v) => set({ value: v ?? 0 })} width={90} /> €
           </span>

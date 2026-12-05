@@ -112,6 +112,11 @@ d'envoi (envoyé, échoué et pourquoi, renvoyer).
 - **Budget** : prévisionnel et réalisé par poste, scénarios de recettes, pièces justificatives
   (factures, tickets) déposées dans l'outil, notes de frais exportées en tableur, bons de caisse
   pour les dépenses en espèces sans justificatif.
+  Par défaut le tableau montre la référence, l'atterrissage et le payé ; « Vue avancée » ajoute
+  le calcul, l'incertitude, le statut, l'écart et le facturé. Les compteurs de pièces (justificatifs,
+  remboursements, factures à payer) sont dans la Synthèse : un clic ouvre le Budget filtré.
+  En mode Loto Tekno, **Lots du loto** : parties, manches (quine, double quine, carton plein) avec
+  leur budget en valeur de lots, articles achetés ou donnés, démarches auprès des donateurs.
 - **Compta de l'association**, au-dessus des événements : comptes bancaires, import des relevés
   PDF, rapprochement bancaire avec les pièces des budgets, projets analytiques. Rôles trésorier
   (écrit) et bureau (lit). Le lecteur de relevés ne connaît aujourd'hui que le format du Crédit

@@ -67,8 +67,11 @@ export interface Columns<Ctx> {
  * `version`: raise it when the default ORDER changes. A choice saved against an older version gets
  * the new order once, keeping which columns it hides and their widths (2026-11-22: Payé moved to
  * the far right, Incertitude and Statut after Calcul).
+ *
+ * `forceHidden`: columns hidden whatever the saved choice, which is kept untouched (the Budget's
+ * « Vue avancée » off, 2026-12-05). The panel shows them greyed.
  */
-export function useColumns<Ctx>(storageKey: string, defs: Array<ColumnDef<Ctx>>, legacyKeys: string[] = [], version?: number): Columns<Ctx> {
+export function useColumns<Ctx>(storageKey: string, defs: Array<ColumnDef<Ctx>>, legacyKeys: string[] = [], version?: number, forceHidden: readonly string[] = []): Columns<Ctx> {
   const pv = usePlanningView();
   const fallback = (): Saved => ({ order: defs.map((d) => d.id), hidden: defs.filter((d) => d.hiddenByDefault).map((d) => d.id), widths: {}, v: version });
   const current = (s: Saved): Saved => (version !== undefined && s.v !== version ? { ...s, order: defs.map((d) => d.id), v: version } : s);
@@ -100,7 +103,8 @@ export function useColumns<Ctx>(storageKey: string, defs: Array<ColumnDef<Ctx>>,
   const order = [...saved.order.filter((id) => defs.some((d) => d.id === id)), ...defs.filter((d) => !known.has(d.id)).map((d) => d.id)];
   const fixed = defs.filter((d) => d.fixed).map((d) => d.id);
   const ordered = [...fixed, ...order.filter((id) => !fixed.includes(id))].map((id) => defs.find((d) => d.id === id)!);
-  const visible = ordered.filter((d) => d.fixed || !saved.hidden.includes(d.id));
+  const forced = new Set(forceHidden);
+  const visible = ordered.filter((d) => d.fixed || (!saved.hidden.includes(d.id) && !forced.has(d.id)));
 
   const move = (id: string, to: number): void => {
     const rest = order.filter((x) => x !== id && !fixed.includes(x));
@@ -175,7 +179,7 @@ export function useColumns<Ctx>(storageKey: string, defs: Array<ColumnDef<Ctx>>,
         {movable.map((d, i) => (
           <span key={d.id} className="bud-colpanel-item">
             <label className="bud-check">
-              <input type="checkbox" checked={!saved.hidden.includes(d.id)} onChange={() => toggle(d.id)} /> {d.name ?? (typeof d.title === 'string' ? d.title : d.id)}
+              <input type="checkbox" checked={!saved.hidden.includes(d.id)} disabled={forced.has(d.id)} title={forced.has(d.id) ? 'Montrée seulement en vue avancée' : undefined} onChange={() => toggle(d.id)} /> {d.name ?? (typeof d.title === 'string' ? d.title : d.id)}
             </label>
             <button className="btn is-small" disabled={i === 0} onClick={() => move(d.id, i - 1)} aria-label="Vers la gauche">
               ←

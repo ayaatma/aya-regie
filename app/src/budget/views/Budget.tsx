@@ -9,8 +9,11 @@
  *   encaissements typed). The ✎ at the left opens the line's fiche.
  * - Adding is done where the thing goes: a light « + » box under the last piece of a line, and
  *   under the last line of a poste.
- * - Above: the four counters (one click filters), the tools, the notes de frais (folded, with
- *   their own filters). Below: the corbeille and the import of a sheet, folded.
+ * - Above: the tools, the notes de frais (folded, with their own filters). Below: the corbeille
+ *   and the import of a sheet, folded. The four counters on the pieces moved to the Synthèse on
+ *   2026-12-05 (`PieceCounters`, a click lands here on the matching filter); the filters are one
+ *   « Filtre » list, and Calcul, Incertitude, Statut, Écart and Facturé show only in « Vue
+ *   avancée » (`ADVANCED_COLS`, kept with the account).
  * - Everything starts folded; a search, a filter or the open fiche unfolds what it concerns. The
  *   columns are chosen by the reader (columns.tsx), kept with the account.
  *
@@ -145,10 +148,91 @@ let pendingCategory = '';
 export function askCategory(name: string): void {
   pendingCategory = name;
 }
+// A counter clicked in the Synthèse (2026-12-05): the Budget opens on that filter.
+let pendingFilter: Filter = 'all';
+export function askFilter(f: Filter): void {
+  pendingFilter = f;
+}
+
+/** The filters of the Budget table, in the « Filtre » list (2026-12-05, were chips). */
+const FILTERS: Array<[Filter, string]> = [
+  ['all', 'Aucun filtre'],
+  ['uncertain', 'Encore incertain'],
+  ['drift', 'Écart à la référence'],
+  ['missing', 'Justificatif manquant'],
+  ['reimb', 'À rembourser'],
+  ['topay', 'À payer'],
+  ['devis', 'Devis en attente'],
+  ['unclassed', 'Pièces sans ligne'],
+];
+
+/** Shown only in « Vue avancée » (2026-12-05): the reading of most people stops at the amounts. */
+const ADVANCED_COLS = ['calc', 'unc', 'status', 'gap', 'a'];
+
+/**
+ * The four counters on the pieces (2026-12-05: moved from the Budget table to the Synthèse). A
+ * click opens the Budget on the matching filter, through `onPick`.
+ */
+export function PieceCounters({ doc, onPick }: { doc: ViewProps['api']['doc']; onPick: (f: Filter) => void }) {
+  const lineOf = (p: Piece): BudgetLine | undefined => doc.lines.find((l) => l.id === p.lineId);
+  const fact = doc.pieces.filter((p) => p.k === 'facture' && (p.lineId === null || lineOf(p)?.side === 'c'));
+  const missing = fact.filter((p) => proofState(p) !== 'classe');
+  const reimb = fact.filter(needsReimb);
+  const topay = fact.filter((p) => (p.payer ?? 'asso') === 'asso' && !p.paid);
+  const unclassed = doc.pieces.filter((p) => p.lineId === null);
+  const reimbPeople = new Set(reimb.map((p) => p.payer));
+  const internal = internalPieces(doc);
+  return (
+    <div className="bud-grid g4">
+      <div className="is-click" onClick={() => onPick('all')} title="Ouvrir le Budget">
+        <Kpi title="Pièces de dépense" value={fact.length.toLocaleString('fr-FR')}>
+          {eur(sum(fact, signed))} au total
+          {unclassed.length > 0 && (
+            <button
+              className="chip is-warn bud-kpi-badge"
+              onClick={(e) => {
+                stop(e);
+                onPick('unclassed');
+              }}
+              title="Les pièces déposées sans ligne du budget : il reste à choisir leur ligne"
+            >
+              {unclassed.length} sans ligne
+            </button>
+          )}
+        </Kpi>
+      </div>
+      <div className="is-click" onClick={() => onPick('missing')} title="Ouvrir le Budget sur ce filtre">
+        <Kpi title="Justificatifs à récupérer ou ranger" value={missing.length} tone={missing.length ? 'neg' : undefined}>
+          {eur(sum(missing, signed))} sans justificatif rangé
+          {internal.pieces.length > 0 && (
+            <div className="bud-faint" title="Dépenses en espèces sans facture ni ticket, justifiées par un bon de caisse validé par un deuxième membre. Elles comptent dans le budget comme les autres.">
+              dont {eur(internal.total)} de dépenses sur pièce interne
+              {internal.toValidate.length > 0 ? `, ${internal.toValidate.length} bon(s) à valider` : ''}
+            </div>
+          )}
+        </Kpi>
+      </div>
+      <div className="is-click" onClick={() => onPick('reimb')} title="Ouvrir le Budget sur ce filtre">
+        <Kpi title="À rembourser" value={`${reimbPeople.size} personne${reimbPeople.size > 1 ? 's' : ''}`}>
+          {eur(sum(reimb, signed))} avancés
+        </Kpi>
+      </div>
+      <div className="is-click" onClick={() => onPick('topay')} title="Ouvrir le Budget sur ce filtre">
+        <Kpi title="Factures à payer" value={eur(sum(topay, signed))}>
+          {topay.length === 0 ? 'aucune facture' : `${topay.length} facture${topay.length > 1 ? 's' : ''}`}
+        </Kpi>
+      </div>
+    </div>
+  );
+}
 
 export function BudgetLinesView({ api, open, opened }: ViewProps) {
   const { doc, facts } = api;
-  const [filter, setFilter] = useState<Filter>('all');
+  const [filter, setFilter] = useState<Filter>(() => {
+    const f = pendingFilter;
+    pendingFilter = 'all';
+    return f;
+  });
   const [sideF, setSideF] = useState<SideFilter>('all');
   const [q, setQ] = useState('');
   const [view, setView] = useState<'poste' | 'compte'>('poste');
@@ -171,6 +255,16 @@ export function BudgetLinesView({ api, open, opened }: ViewProps) {
     setPieceSortState((pv.get().pieceSort as PieceSort | null | undefined) ?? null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pv.remoteTick]);
+  // « Vue avancée », kept with the account like the columns (2026-12-05).
+  const [advanced, setAdvancedState] = useState<boolean>(() => pv.get().budgetAdvanced === true);
+  useEffect(() => {
+    setAdvancedState(pv.get().budgetAdvanced === true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pv.remoteTick]);
+  const setAdvanced = (on: boolean): void => {
+    setAdvancedState(on);
+    pv.update({ budgetAdvanced: on });
+  };
   const sortBy = (key: PieceSortKey): void => {
     const next = nextSort(pieceSort, key);
     setPieceSortState(next);
@@ -202,14 +296,8 @@ export function BudgetLinesView({ api, open, opened }: ViewProps) {
     return () => cancelAnimationFrame(id);
   }, [opened?.kind, opened?.id]);
 
-  // ---- pieces: the counters and the filters on them
-  const lineOf = (p: Piece): BudgetLine | undefined => doc.lines.find((l) => l.id === p.lineId);
-  const fact = doc.pieces.filter((p) => p.k === 'facture' && (p.lineId === null || lineOf(p)?.side === 'c'));
-  const missing = fact.filter((p) => proofState(p) !== 'classe');
-  const reimb = fact.filter(needsReimb);
-  const topay = fact.filter((p) => (p.payer ?? 'asso') === 'asso' && !p.paid);
+  // ---- pieces: the filters on them (their counters are in the Synthèse, `PieceCounters`)
   const unclassed = doc.pieces.filter((p) => p.lineId === null);
-  const reimbPeople = new Set(reimb.map((p) => p.payer));
   const byFilter: ((p: Piece) => boolean) | null =
     filter === 'missing'
       ? (p) => p.k === 'facture' && proofState(p) !== 'classe'
@@ -487,6 +575,7 @@ export function BudgetLinesView({ api, open, opened }: ViewProps) {
     ],
     ['aya-budget-cols-c'],
     COLS_VERSION,
+    advanced ? [] : ADVANCED_COLS,
   );
   const rest = cols.visible.filter((d) => d.id !== 'label');
   const span = cols.visible.length + 1;
@@ -797,48 +886,6 @@ export function BudgetLinesView({ api, open, opened }: ViewProps) {
 
   return (
     <>
-      <div className="bud-grid g4">
-        <div className={`is-click ${filter === 'all' ? '' : ''}`} onClick={() => setFilter('all')}>
-          <Kpi title="Pièces de dépense" value={fact.length.toLocaleString('fr-FR')}>
-            {eur(sum(fact, signed))} au total
-            {unclassed.length > 0 && (
-              <button
-                className="chip is-warn bud-kpi-badge"
-                onClick={(e) => {
-                  stop(e);
-                  setFilter(filter === 'unclassed' ? 'all' : 'unclassed');
-                }}
-                aria-pressed={filter === 'unclassed'}
-                title="Les pièces déposées sans ligne du budget : il reste à choisir leur ligne"
-              >
-                {unclassed.length} sans ligne
-              </button>
-            )}
-          </Kpi>
-        </div>
-        <div className="is-click" onClick={() => setFilter(filter === 'missing' ? 'all' : 'missing')}>
-          <Kpi title="Justificatifs à récupérer ou ranger" value={missing.length} tone={missing.length ? 'neg' : undefined}>
-            {eur(sum(missing, signed))} sans justificatif rangé
-            {internalPieces(doc).pieces.length > 0 && (
-              <div className="bud-faint" title="Dépenses en espèces sans facture ni ticket, justifiées par un bon de caisse validé par un deuxième membre. Elles comptent dans le budget comme les autres.">
-                dont {eur(internalPieces(doc).total)} de dépenses sur pièce interne
-                {internalPieces(doc).toValidate.length > 0 ? `, ${internalPieces(doc).toValidate.length} bon(s) à valider` : ''}
-              </div>
-            )}
-          </Kpi>
-        </div>
-        <div className="is-click" onClick={() => setFilter(filter === 'reimb' ? 'all' : 'reimb')}>
-          <Kpi title="À rembourser" value={`${reimbPeople.size} personne${reimbPeople.size > 1 ? 's' : ''}`}>
-            {eur(sum(reimb, signed))} avancés
-          </Kpi>
-        </div>
-        <div className="is-click" onClick={() => setFilter(filter === 'topay' ? 'all' : 'topay')}>
-          <Kpi title="Factures à payer" value={eur(sum(topay, signed))}>
-            {topay.length === 0 ? 'aucune facture' : `${topay.length} facture${topay.length > 1 ? 's' : ''}`}
-          </Kpi>
-        </div>
-      </div>
-
       {note && (
         <p className="bud-note">
           {note}{' '}
@@ -924,30 +971,24 @@ export function BudgetLinesView({ api, open, opened }: ViewProps) {
               </button>
             ))}
           </div>
-          {/* A filter is turned off by clicking it again: no second « Tout » beside the first. */}
-          <div className="bud-chips" title="Un clic sur un filtre actif le retire">
-            {(
-              [
-                ['uncertain', 'Encore incertain'],
-                ['drift', 'Écart à la référence'],
-                ['missing', 'Justificatif manquant'],
-                ['reimb', 'À rembourser'],
-                ['topay', 'À payer'],
-                ['devis', 'Devis en attente'],
-              ] as Array<[Filter, string]>
-            ).map(([k, label]) => (
-              <button key={k} className="chip" aria-pressed={filter === k} onClick={() => setFilter(filter === k ? 'all' : k)}>
-                {label}
-                {filter === k ? ' ×' : ''}
-              </button>
-            ))}
-          </div>
+          {/* One list since 2026-12-05 (the chips took a whole line). */}
+          <label className={`bud-filter${filter !== 'all' ? ' is-on' : ''}`}>
+            <span className="bud-faint">Filtre</span>
+            <Select
+              value={filter}
+              options={FILTERS.map(([k, label]) => [k, k === 'unclassed' ? `${label} (${unclassed.length})` : label] as const)}
+              onChange={setFilter}
+            />
+          </label>
           {cat && (
             <button className="chip is-warn" onClick={() => setCat('')} title="Retirer ce filtre">
               Catégorie : {cat} ×
             </button>
           )}
           <span style={{ flex: 1 }} />
+          <label className="bud-check" title="Montrer aussi les colonnes Calcul, Incertitude, Statut, Écart et Facturé / acquis">
+            <input type="checkbox" checked={advanced} onChange={(e) => setAdvanced(e.target.checked)} /> Vue avancée
+          </label>
           <div className="bud-seg" role="group" aria-label="Déplier">
             <button onClick={() => setLines(!linesOpen)} title="Montrer ou cacher les lignes de chaque poste">
               {linesOpen ? 'Replier les lignes' : 'Déplier les lignes'}
