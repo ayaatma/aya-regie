@@ -24,6 +24,7 @@ import {
   ARTIST_COSTS,
   artistLineChanges,
   EMPTY_FACTS,
+  keepReference,
   newId,
   posteHas,
   type ArtistBudget,
@@ -46,7 +47,7 @@ import {
 import { norm, readJournal, readLots, type LotBuy } from '../../app/src/budget/sheets.ts';
 import { cellNumber, cellText, colIndex, type Cell, type Sheet } from './xlsx.js';
 
-export type Kind = 'settings' | 'line' | 'piece' | 'staff' | 'artist' | 'merch' | 'lot_partie' | 'lot_gain' | 'lot' | 'lot_ask';
+export type Kind = 'settings' | 'line' | 'piece' | 'staff' | 'artist' | 'merch' | 'lot_partie' | 'lot_gain' | 'lot' | 'lot_ask' | 'reference';
 
 export interface Write {
   kind: Kind;
@@ -474,7 +475,8 @@ export function syncBudget(input: SyncInput): SyncPlan {
   const allLines = [...doc.lines.filter((l) => !del.some((d) => d.kind === 'line' && d.id === l.id)), ...created];
 
   // ---- Settings: the reference's name --------------------------------------
-  const refLabel = `Prévisionnel compta ${input.version}`;
+  // The date tells two syncs of one version apart in the Prévisionnels tab (2026-12-05).
+  const refLabel = `Prévisionnel compta ${input.version} du ${input.today.split("-").reverse().slice(0, 2).join("/")}`;
   if (settings.refLabel !== refLabel) {
     settings.refLabel = refLabel;
     settingsChanged = true;
@@ -689,6 +691,18 @@ export function syncBudget(input: SyncInput): SyncPlan {
     }
   }
 
+  // The reference in place is kept under its name before the sheet's replaces it (2026-12-05):
+  // the Prévisionnels tab then shows how the forecast moved from one sync to the next.
+  const refMoved = [...put.values()].some((w) => {
+    if (w.kind !== 'line') return false;
+    const old = byId.get(w.data.id!);
+    return (old?.ref ?? null) !== ((w.data as BudgetLine).ref ?? null);
+  }) || del.some((d) => d.kind === 'line' && byId.get(d.id)?.ref != null);
+  if (refMoved && doc.lines.some((l) => l.ref != null)) {
+    const kept = keepReference(doc, `${doc.settings.refLabel || 'Référence'} (gardée le ${input.today.split('-').reverse().join('/')})`, `${input.today}T12:00:00.000Z`);
+    write('reference', kept);
+    section('Références').push(`La référence en place, « ${doc.settings.refLabel || 'Référence'} », est gardée sous le nom « ${kept.name} » avant d’être remplacée : elle se compare dans l’onglet Prévisionnels.`);
+  }
   if (settingsChanged) write('settings', settings);
   return { put: [...put.values()], del, corrections, report: report.filter((s) => s.items.length) };
 }

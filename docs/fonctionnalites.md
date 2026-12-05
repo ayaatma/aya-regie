@@ -115,6 +115,9 @@ d'envoi (envoyé, échoué et pourquoi, renvoyer).
   Par défaut le tableau montre la référence, l'atterrissage et le payé ; « Vue avancée » ajoute
   le calcul, l'incertitude, le statut, l'écart et le facturé. Les compteurs de pièces (justificatifs,
   remboursements, factures à payer) sont dans la Synthèse : un clic ouvre le Budget filtré.
+  La note d'une ligne s'affiche sur la ligne. **Prévisionnels** : la référence peut être enregistrée
+  sous un nom à tout moment (et l'est à chaque mise à jour depuis le tableur de la compta) ; l'onglet
+  compare les références enregistrées, ligne par ligne, et le Budget peut lire l'une d'elles.
   En mode Loto Tekno, **Lots du loto** : parties, manches (quine, double quine, carton plein) avec
   leur budget en valeur de lots, articles achetés ou donnés, démarches auprès des donateurs.
 - **Compta de l'association**, au-dessus des événements : comptes bancaires, import des relevés

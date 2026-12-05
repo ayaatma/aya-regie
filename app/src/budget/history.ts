@@ -85,6 +85,7 @@ export function itemOf(doc: BudgetDoc | null | undefined, kind: Kind, id: string
     lot_ask: 'lotAsks',
     caisse: 'caisses',
     encaissement: 'encaissements',
+    reference: 'references',
   };
   const list = doc[key[kind]] as Array<{ id: string }> | undefined;
   return list?.find((x) => x.id === id) ?? null;
@@ -125,6 +126,7 @@ const KIND_FR: Record<Kind, string> = {
   lot_ask: 'la demande de don',
   caisse: 'la caisse',
   encaissement: 'l’encaissement',
+  reference: 'la référence enregistrée',
 };
 
 export function describe(c: Change): string {

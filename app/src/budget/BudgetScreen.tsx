@@ -25,6 +25,7 @@ import { ScenariosView } from './views/Scenarios.tsx';
 import { SoirView } from './views/Soir.tsx';
 import { BilanView } from './views/Bilan.tsx';
 import { ParamsView } from './views/Params.tsx';
+import { RefsView } from './views/Refs.tsx';
 
 export type BudgetView =
   | 'budget-synthese'
@@ -33,6 +34,7 @@ export type BudgetView =
   | 'budget-artistes'
   | 'budget-merch'
   | 'budget-lots'
+  | 'budget-refs'
   | 'budget-treso'
   | 'budget-scenarios'
   | 'budget-soir'
@@ -46,6 +48,7 @@ export const BUDGET_TABS: Array<{ id: BudgetView; label: string }> = [
   { id: 'budget-artistes', label: 'Contrats artistes' },
   { id: 'budget-merch', label: 'Merch' },
   { id: 'budget-lots', label: 'Lots du loto' },
+  { id: 'budget-refs', label: 'Prévisionnels' },
   { id: 'budget-treso', label: 'Trésorerie' },
   { id: 'budget-scenarios', label: 'Scénarios' },
   { id: 'budget-soir', label: 'Soir J' },
@@ -181,6 +184,7 @@ export function BudgetScreen({ view: asked, onGo }: { view: BudgetView; onGo: (s
           {view === 'budget-artistes' && <ArtistsView {...props} />}
           {view === 'budget-merch' && <MerchView {...props} />}
           {view === 'budget-lots' && <LotsView {...props} />}
+          {view === 'budget-refs' && <RefsView {...props} />}
           {view === 'budget-treso' && <TresoView {...props} />}
           {view === 'budget-scenarios' && <ScenariosView {...props} />}
           {view === 'budget-soir' && <SoirView {...props} />}

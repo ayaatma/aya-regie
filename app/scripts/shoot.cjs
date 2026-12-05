@@ -1518,6 +1518,8 @@ async function main() {
           tarifs.forEach((t, i) => add('line', { id: `LT${i}`, side: 'p', poste: 'billet', compte: '706', label: `Billetterie ${t.label}`, mode: 'scen', scen: `tarif:${t.id}`, amount: 0, ref: i ? 15000 : 48000, marg: null, note: '', sort: 100 + i }));
           const L = (id, poste, compte, label, amount) => add('line', { id, side: 'c', poste, compte, label, mode: 'fixe', amount, ref: amount, marg: null, note: '', sort: 200 + rows.length });
           L('LS', 'lieu', '613', 'Location de la salle', 6000);
+          // 2026-12-05: a line's note shows on its row.
+          rows[rows.length - 1].data.note = 'Convention signée, acompte de 30 % versé';
           L('LSON', 'tech', '613', 'Location son', 3000);
           L('LLUM', 'tech', '613', 'Location lumière', 4000);
           L('LFOU', 'fourn', '606', 'Fournitures pour équipement', 2500);
@@ -1551,6 +1553,13 @@ async function main() {
           add('lot', { id: 'LO4', gainId: 'LG2', name: 'Hélium', qty: 1, value: 20, cost: 25.98, source: 'achat', supplier: '', state: 'annule', num: '', remark: 'Annulé par le fournisseur', sort: 3 });
           add('lot_ask', { id: 'LA1', donor: 'Festival test', what: '2 pass', contact: '', state: 'accorde', sent: '2026-10-02', value: 90, note: '', sort: 0 });
           add('lot_ask', { id: 'LA2', donor: 'Parc de loisirs', what: '', contact: '', state: 'envoye', sent: '2026-11-03', value: null, note: 'Lot sensation forte', sort: 1 });
+          // A reference kept earlier (2026-12-05), with a line deleted since: the Prévisionnels tab.
+          add('reference', { id: 'R1', name: 'Prévisionnel V1', at: '2026-10-01T12:00:00.000Z', sort: 0, lines: [
+            { id: 'LS', label: 'Location de la salle', side: 'c', poste: 'lieu', ref: 5500 },
+            { id: 'LSON', label: 'Location son', side: 'c', poste: 'tech', ref: 2500 },
+            { id: 'LOLD', label: 'Groupe électrogène', side: 'c', poste: 'tech', ref: 800 },
+            { id: 'LT0', label: 'Billetterie', side: 'p', poste: 'billet', ref: 45000 },
+          ] });
           const pole = rows.find((r) => r.kind === 'staff_pole' && r.data.id === 'tech');
           if (pole) pole.data.expected = 4;
           const set = rows.find((r) => r.kind === 'settings');
@@ -1596,6 +1605,9 @@ async function main() {
         await shot('b18b-recette-sur-reference');
         await page.keyboard.press('Escape');
         await sleep(200);
+        await sub('Prévisionnels');
+        await tall('b40-previsionnels');
+        await sub('Budget');
         await page.evaluate(() => [...document.querySelectorAll('.bud-seg button')].find((b) => (b.textContent || '').trim() === 'Tout')?.click());
         await sleep(300);
         await page.evaluate(() => [...document.querySelectorAll('.bud-table tr.bud-line')].find((r) => /Location de la salle/.test(r.textContent || ''))?.querySelector('.bud-edit')?.click());

@@ -131,3 +131,18 @@ belle contribution.
 `npm run budget-sync` (dans `tools/`) lit un classeur `.xlsx` tenu par une équipe compta et le
 recopie dans le budget en ligne, avec un aperçu avant d'appliquer. Il attend une forme de classeur
 précise : à adapter si vous en tenez un autre.
+
+Ce que le sync respecte :
+
+- Après un premier passage, une ligne que la feuille n'a jamais donnée appartient à l'outil (la
+  ligne « Lots du loto » reliée au catalogue, une ligne par artiste et par frais, une ligne saisie
+  dans le Budget) : il ne la retire jamais.
+- Les lignes de billetterie de la feuille ne deviennent pas des lignes là où l'outil lit ses tarifs
+  HelloAsso, ni ses totaux de transport ou d'hébergement des artistes là où l'outil tient une ligne
+  par artiste : l'aperçu les compare, et un fichier de correspondances peut les rattacher comme
+  référence d'une ligne existante.
+- Les lignes d'un journal d'achats qui portent le même n° de facture font une seule pièce. Les
+  lots donnent une pièce par n° de facture sur la ligne « Lots du loto » ; une commande annulée
+  (« Commande annulée » en colonne A) après paiement reçoit un avoir de son coût.
+- Avant de remplacer la référence des lignes, il garde l'ancienne sous son nom : l'onglet
+  **Prévisionnels** du Budget compare les références gardées.

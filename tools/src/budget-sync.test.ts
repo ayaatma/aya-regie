@@ -239,3 +239,16 @@ test('lots: one piece per number, an avoir for an order cancelled after payment,
   assert.equal(avoir.jtype, 'avoir');
   assert.equal(avoir.amount, 432.69);
 });
+
+test('a sync keeps the reference in place before replacing it (2026-12-05)', () => {
+  const doc = emptyDoc();
+  doc.settings.refLabel = 'Prévisionnel compta V8';
+  doc.lines = [line({ id: 'L1', label: 'Location de la salle', amount: 400, ref: 400, ext: ['c:location general > loc salle'] })];
+  const plan = syncBudget(input(doc, [prevSheet()]));
+  const kept = plan.put.find((w) => w.kind === 'reference')?.data as { name: string; lines: Array<{ id: string; ref: number }> } | undefined;
+  assert.ok(kept);
+  assert.match(kept.name, /^Prévisionnel compta V8 \(gardée le /);
+  assert.deepEqual(kept.lines.map((l) => [l.id, l.ref]), [['L1', 400]]);
+  const settings = plan.put.find((w) => w.kind === 'settings')?.data as { refLabel: string };
+  assert.equal(settings.refLabel, 'Prévisionnel compta V9 du 21/11');
+});

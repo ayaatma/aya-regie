@@ -515,6 +515,41 @@ export interface BudgetDoc {
    * Transports » when it picks a compte.
    */
   chart?: Array<{ id: string; label: string }>;
+  /** The references kept over time (row kind `reference`, 2026-12-05), see `BudgetReference`. */
+  references?: BudgetReference[];
+}
+
+/**
+ * A reference kept (2026-12-05, the régie's wish: « voir l'évolution du prévisionnel au cours du
+ * temps »). The live reference stays on the lines (`BudgetLine.ref`, named `settings.refLabel`);
+ * this is a frozen copy of it at a date, under a name. A sync saves the reference in place before
+ * writing the new one; « Enregistrer la référence » does the same by hand. Each line keeps its label,
+ * side and poste, so a line deleted since still reads in the comparison.
+ */
+export interface BudgetReference {
+  id: string;
+  name: string;
+  /** When it was kept, ISO. */
+  at: string;
+  lines: Array<{ id: string; label: string; side: Side; poste: string; ref: number }>;
+  sort: number;
+}
+
+/** The live reference of every line that has one, frozen under a name. */
+export function keepReference(doc: BudgetDoc, name: string, at: string): BudgetReference {
+  const sort = Math.max(-1, ...(doc.references ?? []).map((r) => r.sort)) + 1;
+  return {
+    id: newId('R'),
+    name,
+    at,
+    lines: doc.lines.filter((l) => l.ref != null).map((l) => ({ id: l.id, label: l.label, side: l.side, poste: l.poste, ref: l.ref! })),
+    sort,
+  };
+}
+
+/** A line's reference in a kept one; null when the line had none then. */
+export function refIn(r: BudgetReference, lineId: string): number | null {
+  return r.lines.find((x) => x.id === lineId)?.ref ?? null;
 }
 
 /**

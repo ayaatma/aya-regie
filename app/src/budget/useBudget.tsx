@@ -88,6 +88,7 @@ const DOC_KEY: Record<Exclude<Kind, 'settings'>, keyof BudgetDoc> = {
   lot_ask: 'lotAsks',
   caisse: 'caisses',
   encaissement: 'encaissements',
+  reference: 'references',
 };
 
 function applyLocal<K extends Kind>(doc: BudgetDoc, kind: K, data: KindMap[K] | null, id?: string): BudgetDoc {
@@ -101,7 +102,7 @@ function applyLocal<K extends Kind>(doc: BudgetDoc, kind: K, data: KindMap[K] | 
     return { ...doc, pieces, trash };
   }
   const key = DOC_KEY[kind as Exclude<Kind, 'settings'>];
-  const list = doc[key] as Array<{ id: string }>;
+  const list = (doc[key] ?? []) as Array<{ id: string }>;
   const targetId = id ?? (data as { id: string }).id;
   const next = data ? (list.some((x) => x.id === targetId) ? list.map((x) => (x.id === targetId ? (data as { id: string }) : x)) : [...list, data as { id: string }]) : list.filter((x) => x.id !== targetId);
   return { ...doc, [key]: next };

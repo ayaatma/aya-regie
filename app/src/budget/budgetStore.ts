@@ -31,6 +31,7 @@ import type {
   StaffPerson,
   StaffPole,
   Tarif,
+  BudgetReference,
 } from './model.ts';
 
 export interface KindMap {
@@ -51,6 +52,7 @@ export interface KindMap {
   lot_ask: LotAsk;
   caisse: Caisse;
   encaissement: Encaissement;
+  reference: BudgetReference;
 }
 export type Kind = keyof KindMap;
 
@@ -71,6 +73,7 @@ const DOC_KEY: Record<Exclude<Kind, 'settings'>, keyof BudgetDoc> = {
   lot_ask: 'lotAsks',
   caisse: 'caisses',
   encaissement: 'encaissements',
+  reference: 'references',
 };
 
 interface Row {
@@ -132,6 +135,7 @@ function docOf(rows: readonly Row[]): BudgetDoc | null {
     caisses: [],
     encaissements: [],
     trash: [],
+    references: [],
   };
   const sorted = [...rows].sort((a, b) => rankOf(a.data) - rankOf(b.data) || a.sort_order - b.sort_order);
   for (const r of sorted) {
@@ -262,7 +266,7 @@ export async function saveMany(eventId: string, items: ReadonlyArray<{ kind: Kin
 export function docItems(doc: BudgetDoc): Array<{ kind: Kind; data: KindMap[Kind] }> {
   const out: Array<{ kind: Kind; data: KindMap[Kind] }> = [{ kind: 'settings', data: doc.settings }];
   for (const [kind, key] of Object.entries(DOC_KEY) as Array<[Exclude<Kind, 'settings'>, keyof BudgetDoc]>) {
-    for (const data of doc[key] as Array<KindMap[Kind]>) out.push({ kind, data });
+    for (const data of (doc[key] ?? []) as Array<KindMap[Kind]>) out.push({ kind, data });
   }
   for (const data of doc.trash) out.push({ kind: 'piece', data });
   return out;

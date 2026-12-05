@@ -64,6 +64,8 @@ export interface PlanningView {
    * Statut, Écart and Facturé / acquis are hidden whatever the ⚙ choice; on, the ⚙ choice decides.
    */
   budgetAdvanced?: boolean;
+  /** The kept reference the Budget table reads (2026-12-05); absent or null: the live one. */
+  budgetRefId?: string | null;
   /** The succès this account has already seen on this event (2026-11-24), see components/Successes.tsx. */
   seenSuccesses?: string[];
 }

@@ -46,6 +46,8 @@ import {
   COMPTES,
   ctxOf,
   internalPieces,
+  keepReference,
+  refIn,
   lineReceipts,
   linkInfo,
   mergePostes,
@@ -255,6 +257,19 @@ export function BudgetLinesView({ api, open, opened }: ViewProps) {
     setPieceSortState((pv.get().pieceSort as PieceSort | null | undefined) ?? null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pv.remoteTick]);
+  // The reference read in the table: the live one (null) or a kept one, per account (2026-12-05).
+  const [refPick, setRefPickState] = useState<string | null>(() => pv.get().budgetRefId ?? null);
+  useEffect(() => {
+    setRefPickState(pv.get().budgetRefId ?? null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pv.remoteTick]);
+  const setRefPick = (id: string | null): void => {
+    setRefPickState(id);
+    pv.update({ budgetRefId: id });
+  };
+  const refKept = refPick ? ((doc.references ?? []).find((r) => r.id === refPick) ?? null) : null;
+  const refOfLine = (l: BudgetLine): number | null => (refKept ? refIn(refKept, l.id) : l.ref);
+  const [naming, setNaming] = useState<string | null>(null);
   // « Vue avancée », kept with the account like the columns (2026-12-05).
   const [advanced, setAdvancedState] = useState<boolean>(() => pv.get().budgetAdvanced === true);
   useEffect(() => {
@@ -322,7 +337,11 @@ export function BudgetLinesView({ api, open, opened }: ViewProps) {
   let rows = doc.lines
     .filter((l) => sideF === 'all' || l.side === sideF)
     .sort((a, b) => a.sort - b.sort)
-    .map((l) => ({ l, m: (l.side === 'c' ? metC(doc, facts, l, c) : metP(doc, facts, l, c)) as M }));
+    .map((l) => {
+      const m = (l.side === 'c' ? metC(doc, facts, l, c) : metP(doc, facts, l, c)) as M;
+      // A kept reference chosen: the Référence and Écart columns read it (2026-12-05).
+      return { l, m: refKept ? { ...m, ref: refOfLine(l) ?? 0 } : m };
+    });
   if (needle) rows = rows.filter((x) => x.l.label.toLowerCase().includes(needle) || doc.pieces.some((p) => p.lineId === x.l.id && pieceHit(p)));
   if (filter === 'uncertain') rows = rows.filter((x) => ['estime', 'devis', 'demande'].includes(x.m.status));
   if (filter === 'drift') rows = rows.filter((x) => Math.abs(x.m.land - x.m.ref) > Math.max(50, x.m.ref * 0.05));
@@ -501,7 +520,7 @@ export function BudgetLinesView({ api, open, opened }: ViewProps) {
         );
       },
     },
-    { id: 'ref', title: 'Référence', tip: doc.settings.refLabel, right: true, cell: (x) => sumCell(x, (s, side) => money(side, s.ref), (l, m) => (l.ref == null ? NONE : eur2(m.ref))) },
+    { id: 'ref', title: 'Référence', tip: refKept ? `${refKept.name} (référence enregistrée le ${dateFr(refKept.at.slice(0, 10))})` : doc.settings.refLabel, right: true, cell: (x) => sumCell(x, (s, side) => money(side, s.ref), (l, m) => (refOfLine(l) == null ? NONE : eur2(m.ref))) },
     {
       id: 'land',
       title: 'Atterrissage',
@@ -531,7 +550,7 @@ export function BudgetLinesView({ api, open, opened }: ViewProps) {
       title: 'Écart',
       tip: 'Atterrissage moins référence. Rouge : défavorable au résultat (dépense plus haute ou recette plus basse). Vert : favorable.',
       right: true,
-      cell: (x) => sumCell(x, (s, side) => delta(s.land - s.ref, side === 'net' ? 'p' : side, s.ref), (l, m) => (l.ref == null ? NONE : delta(m.land - m.ref, l.side, m.ref))),
+      cell: (x) => sumCell(x, (s, side) => delta(s.land - s.ref, side === 'net' ? 'p' : side, s.ref), (l, m) => (refOfLine(l) == null ? NONE : delta(m.land - m.ref, l.side, m.ref))),
     },
     {
       id: 'a',
@@ -784,6 +803,12 @@ export function BudgetLinesView({ api, open, opened }: ViewProps) {
             ✎
           </button>
           <span className="bud-fold">{shown ? '▾' : '▸'}</span> <span className={l.side === 'p' ? 'bud-pos' : ''} title={l.side === 'p' ? 'Recette' : 'Dépense'}>{l.label}</span>{' '}
+          {/* The line's note, on the row itself in every view (2026-12-05). */}
+          {l.note.trim() !== '' && (
+            <span className="bud-linenote" title={l.note}>
+              {l.note}
+            </span>
+          )}
           {count > 0 && <span className="bud-faint">{count}</span>}
           {l.side === 'c' && l.solde && (
             <span className="bud-done" title="Ligne terminée : on compte ce qui est facturé. Pour la rouvrir : le « + » de la ligne, ou sa fiche.">
@@ -984,6 +1009,43 @@ export function BudgetLinesView({ api, open, opened }: ViewProps) {
             <button className="chip is-warn" onClick={() => setCat('')} title="Retirer ce filtre">
               Catégorie : {cat} ×
             </button>
+          )}
+          <label className={`bud-filter${refKept ? ' is-on' : ''}`} title="La référence lue dans les colonnes Référence et Écart. Les autres sont des références enregistrées, à comparer dans l’onglet Prévisionnels.">
+            <span className="bud-faint">Référence</span>
+            <Select
+              value={refKept?.id ?? ''}
+              options={[
+                ['', `${doc.settings.refLabel || 'Référence'} (actuelle)`],
+                ...[...(doc.references ?? [])].sort((a, b) => b.at.localeCompare(a.at)).map((r) => [r.id, `${r.name} · ${dateFr(r.at.slice(0, 10))}`] as const),
+              ]}
+              onChange={(v) => setRefPick(v || null)}
+            />
+          </label>
+          {naming === null ? (
+            <button className="btn is-small" title="Garder la référence actuelle sous un nom, pour la comparer plus tard" onClick={() => setNaming(doc.settings.refLabel || 'Référence')}>
+              Enregistrer la référence
+            </button>
+          ) : (
+            <span className="bud-row">
+              <input className="bud-input" autoFocus value={naming} onChange={(e) => setNaming(e.target.value)} onKeyDown={(e) => {
+                  if (e.key === 'Escape') setNaming(null);
+                  if (e.key === 'Enter' && naming.trim()) {
+                    api.save('reference', keepReference(doc, naming.trim(), new Date().toISOString()));
+                    setNote(`Référence « ${naming.trim()} » enregistrée : elle se compare dans l’onglet Prévisionnels.`);
+                    setNaming(null);
+                  }
+                }} aria-label="Nom de la référence" />
+              <button className="btn is-small is-primary" disabled={!naming.trim()} onClick={() => {
+                  api.save('reference', keepReference(doc, naming.trim(), new Date().toISOString()));
+                  setNote(`Référence « ${naming.trim()} » enregistrée : elle se compare dans l’onglet Prévisionnels.`);
+                  setNaming(null);
+                }}>
+                Enregistrer
+              </button>
+              <button className="btn is-small" onClick={() => setNaming(null)}>
+                Annuler
+              </button>
+            </span>
           )}
           <span style={{ flex: 1 }} />
           <label className="bud-check" title="Montrer aussi les colonnes Calcul, Incertitude, Statut, Écart et Facturé / acquis">

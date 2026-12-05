@@ -10435,6 +10435,10 @@ textarea.bud-input { width: 100%; box-sizing: border-box; }
 .bud-radio label { display: flex; gap: 8px; align-items: flex-start; padding: 7px 9px; border: 1px solid var(--line); border-radius: var(--radius); cursor: pointer; }
 .bud-radio label.is-on { border-color: var(--accent); background: var(--accent-soft); }
 .bud-check { display: inline-flex; gap: 5px; align-items: center; font-size: 12.5px; }
+/* Prévisionnels (2026-12-05): an amount that moved since the reference before it. */
+.bud-refmoved { color: var(--accent); font-weight: 600; }
+/* A line's note on its row (2026-12-05): one line, cut, whole on hover. */
+.bud-linenote { display: inline-block; max-width: 38ch; margin: 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; color: var(--ink-faint); font-style: italic; font-weight: 400; }
 /* The Budget's « Filtre » list (2026-12-05); outlined in the accent while a filter is on. */
 .bud-filter { display: inline-flex; gap: 6px; align-items: center; }
 .bud-filter.is-on .select { border-color: var(--accent); background: var(--accent-soft); }

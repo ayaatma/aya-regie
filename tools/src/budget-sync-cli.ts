@@ -32,7 +32,7 @@ const repo = resolve(here, '..', '..');
 const DOC_KEY: Record<string, keyof BudgetDoc> = {
   line: 'lines', piece: 'pieces', scenario: 'scenarios', tarif: 'tarifs', staff: 'staff', staff_pole: 'poles',
   profile: 'profiles', fonction: 'fonctions', artist: 'artists', merch: 'merch', lot_partie: 'lotParties',
-  lot_gain: 'lotGains', lot: 'lots', lot_ask: 'lotAsks', caisse: 'caisses', encaissement: 'encaissements',
+  lot_gain: 'lotGains', lot: 'lots', lot_ask: 'lotAsks', caisse: 'caisses', encaissement: 'encaissements', reference: 'references',
 };
 
 /** The same assembly as the app's budgetStore. */
@@ -42,7 +42,7 @@ export function docOf(rows: readonly BudgetRow[]): BudgetDoc | null {
   const doc: BudgetDoc = {
     settings: settings.data as BudgetSettings, lines: [], pieces: [], scenarios: [], tarifs: [], staff: [], poles: [],
     profiles: [], fonctions: [], artists: [], merch: [], lotParties: [], lotGains: [], lots: [], lotAsks: [], caisses: [],
-    encaissements: [], trash: [],
+    encaissements: [], trash: [], references: [],
   };
   // The data's rank first: the integer column only holds it rounded (1.01 reads 1).
   const rank = (data: unknown): number => {
