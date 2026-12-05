@@ -21,9 +21,14 @@
  */
 
 import {
+  ARTIST_COSTS,
+  artistLineChanges,
+  EMPTY_FACTS,
   newId,
   posteHas,
   type ArtistBudget,
+  type ArtistCostField,
+  type ToolFacts,
   type BudgetDoc,
   type BudgetLine,
   type LotArticle,
@@ -289,7 +294,9 @@ function posteFor(l: SheetLine, postes: readonly Poste[]): string {
           [/personnel|salaire|charges sociales|gestion courante/, 'equipe'],
         ]
       : [
-          [/tombola|carton/, 'surplace'],
+          [/tombola|carton|pion/, 'surplace'],
+          // « Loto sur place » was merged into « Loto » (2026-11-22): its revenues go there.
+          [/tombola|carton|pion/, 'loto'],
           [/billet|place|pass\b/, 'billet'],
           [/^bar\b/, 'barp'],
           [/goodies|mersh|merch/, 'merchp'],
@@ -400,11 +407,31 @@ export function syncBudget(input: SyncInput): SyncPlan {
   };
   let sort = Math.max(0, ...doc.lines.map((l) => l.sort)) + 1;
   const created: BudgetLine[] = [];
+  // 2026-12-05, the régie's answers on V4 (1): the tool keeps its own ways of counting. The sheet's
+  // ticket rows are not lines where the tool reads the HelloAsso tarifs, nor are its rows of the
+  // artists' transport, lodging or hire where the tool keeps one line per act (Contrats artistes).
+  // Both are listed for comparison only.
+  const hasTarifLines = doc.lines.some((l) => l.scen?.startsWith('tarif:'));
+  const compared = section('Comparé à l’outil, pas repris en lignes');
+  for (const sl of [...fresh]) {
+    const poste = posteFor(sl, settings.postes);
+    const field = sl.side === 'c' && /60\.1|cession/.test(norm(sl.block)) ? artistFieldOf(sl.label) : null;
+    if (sl.side === 'p' && poste === 'billet' && hasTarifLines) {
+      compared.push(`Billetterie : « ${sl.label} » ${eur(sl.amount)} (${sl.where}) ; l’outil compte ses tarifs HelloAsso.`);
+    } else if (field && doc.lines.some((l) => l.artistCost?.field === field)) {
+      const tool = round2(doc.lines.filter((l) => l.artistCost?.field === field).reduce((a, l) => a + l.amount, 0));
+      compared.push(`Artistes, ${ARTIST_COSTS[field].label.toLowerCase()} : ${eur(sl.amount)} dans la feuille (${sl.where}), ${eur(tool)} dans les lignes par artiste de l’outil avant cette mise à jour.`);
+    } else continue;
+    fresh.splice(fresh.indexOf(sl), 1);
+  }
   for (const sl of fresh) {
     const poste = posteFor(sl, settings.postes);
     ensurePoste(poste);
     const sibling = [...target].find(([, rows]) => rows.some((r) => r.block === sl.block && r.side === sl.side))?.[0];
-    const compte = (sibling ? byId.get(sibling)?.compte : undefined) ?? (sl.side === 'c' ? blockCompte(sl.block) : undefined) ?? DEFAULT_COMPTE[poste] ?? (sl.side === 'c' ? '606' : '706');
+    // A poste holding both sides (Loto, Bar) has a charge compte by default: a revenue takes a 7.
+    const byPoste = DEFAULT_COMPTE[poste];
+    const fallback = byPoste && (sl.side === 'p') === byPoste.startsWith('7') ? byPoste : undefined;
+    const compte = (sibling ? byId.get(sibling)?.compte : undefined) ?? (sl.side === 'c' ? blockCompte(sl.block) : undefined) ?? fallback ?? (sl.side === 'c' ? '606' : '706');
     // A one-word row (a first name under « Animation et résidence ») says nothing alone: the block goes first.
     const bare = sl.block !== sl.label && !/\s/.test(sl.label.trim()) ? `${sl.block.replace(/^\d+(\.\d+)?\s+/, '')} : ${sl.label}` : sl.label;
     const label = bare.charAt(0).toUpperCase() + bare.slice(1);
@@ -415,6 +442,7 @@ export function syncBudget(input: SyncInput): SyncPlan {
     added.push(`${label} : ${eur(sl.amount)}, poste ${pl}, compte ${compte} (${sl.where}) · clé « ${sl.key} »`);
   }
 
+  const firstSync = !doc.lines.some((l) => l.ext?.length);
   const piecesOn = (id: string): number => doc.pieces.filter((p) => p.lineId === id).length + doc.trash.filter((p) => p.trashed?.lineId === id).length;
   const encOn = (id: string): number => doc.encaissements.filter((e) => e.lineId === id).length;
   for (const l of doc.lines) {
@@ -422,6 +450,14 @@ export function syncBudget(input: SyncInput): SyncPlan {
     if (l.scen?.startsWith('tarif:')) {
       kept.push(`${l.label} : ligne d’un tarif HelloAsso, gardée${l.ref != null ? ' (référence effacée)' : ''}.`);
       if (l.ref != null || l.ext?.length) write('line', { ...l, ref: null, ext: undefined } as BudgetLine);
+      continue;
+    }
+    // Once a sync has run, a line the sheet never gave (no `ext`) is the tool's own: the « Lots du
+    // loto » line linked to the catalogue, one line per act and cost, a line typed in the Budget.
+    // Never removed (2026-12-05). On the very first sync every line lacks `ext`: the default budget's
+    // lines the sheet does not have go, as before.
+    if (!l.ext?.length && !firstSync) {
+      if (!l.artistCost) kept.push(`${l.label} : ligne de l’outil, jamais venue de la feuille ; gardée.`);
       continue;
     }
     const np = piecesOn(l.id);
@@ -587,7 +623,28 @@ export function syncBudget(input: SyncInput): SyncPlan {
 
   // ---- Artists ---------------------------------------------------------------
   const artSheet = sheetOf(sheets, 'artiste');
-  if (artSheet) syncArtists(artSheet, doc, input.acts, aliases.artists ?? {}, write, section('Contrats artistes'));
+  if (artSheet) {
+    const items = section('Contrats artistes');
+    const changedActs = syncArtists(artSheet, doc, input.acts, aliases.artists ?? {}, write, items);
+    // Their lines per act and cost follow, as the Contrats artistes tab does (2026-12-05). The
+    // plan's travel is not known here: travel already counted stays as the contract says.
+    const facts: ToolFacts = { ...EMPTY_FACTS, artists: input.acts.map((a) => ({ key: a.key, name: a.name, travel: 0, travelDetail: '', start: 0 })) };
+    let linesNow: BudgetLine[] = allLines.map((l) => (put.get(`line|${l.id}`)?.data as BudgetLine | undefined) ?? l);
+    for (const b of changedActs) {
+      const { save, remove } = artistLineChanges({ ...doc, lines: linesNow }, facts, b);
+      for (const l of save) {
+        write('line', l);
+        linesNow = linesNow.some((x) => x.id === l.id) ? linesNow.map((x) => (x.id === l.id ? l : x)) : [...linesNow, l];
+        items.push(`Ligne « ${l.label} » : ${eur(l.amount)}.`);
+      }
+      for (const id of remove) {
+        const l = linesNow.find((x) => x.id === id)!;
+        del.push({ kind: 'line', id, label: l.label });
+        linesNow = linesNow.filter((x) => x.id !== id);
+        items.push(`Ligne « ${l.label} » retirée (plus de montant).`);
+      }
+    }
+  }
 
   // ---- Subsidies still asked --------------------------------------------------
   const subv = sheetOf(sheets, 'subvention');
@@ -977,7 +1034,8 @@ function syncArtists(
   alias: Record<string, string>,
   write: (k: Kind, d: Write['data']) => void,
   items: string[],
-): void {
+): ArtistBudget[] {
+  const changed: ArtistBudget[] = [];
   const h = Array.from(sheet.rows[0] ?? [], (c) => norm(cellText(c)));
   const col = (p: string): number => h.findIndex((x) => x.startsWith(p));
   const iName = col('artiste');
@@ -1029,9 +1087,20 @@ function syncArtists(
     };
     if (!old || !same(old, next)) {
       write('artist', next);
+      changed.push(next);
       const act = acts.find((a) => a.key === key)!.name;
       items.push(`${act}${norm(act) !== norm(name) ? ` (« ${name} » dans la feuille)` : ''} : ${mode === 'cession' ? `cession ${eur(fee)}` : mode === 'cachet' ? `cachet ${eur(fee)}` : 'gratuit'}${next.hotel ? `, hôtel ${eur(next.hotel)}` : ''}${next.transportExtra ? `, transport ${eur(next.transportExtra)}` : ''}${old ? ' (mis à jour)' : ''}.`);
     }
   }
   if (missing.length) items.push(`Pas dans l’onglet Artistes de l’outil, donc sans fiche budget (leurs montants restent dans les lignes) : ${missing.join(', ')}.`);
+  return changed;
+}
+
+/** The artist cost a row of the sheet's « cession artiste » block stands for, if any. */
+function artistFieldOf(label: string): ArtistCostField | null {
+  const t = norm(label);
+  if (/^transport/.test(t)) return 'transportExtra';
+  if (/hebergement|logement|hotel/.test(t)) return 'hotel';
+  if (/location tech/.test(t)) return 'techHire';
+  return null;
 }

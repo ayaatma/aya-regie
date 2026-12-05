@@ -116,12 +116,32 @@ test('lines: matched by key, by alias or by label; a tarif line and a line with 
   assert.equal(put.get('L6')!.mode, 'scen');
   // A tarif line absent from the sheet stays, its reference cleared.
   assert.equal(put.get('L7')!.ref, null);
-  assert.deepEqual(plan.del.map((d) => d.id), ['L4']);
+  // L1 came from a sync before: L4, never given by the sheet, is the tool's own and stays (2026-12-05).
+  assert.deepEqual(plan.del.map((d) => d.id), []);
   assert.ok(!plan.del.some((d) => d.id === 'L5'));
+  // On a first sync (no line knows its row yet), a line the sheet lacks goes, as before.
+  const first = emptyDoc();
+  first.lines = [line({ id: 'L4', label: 'Vieille ligne', amount: 9 })];
+  assert.deepEqual(syncBudget(input(first, [prevSheet()])).del.map((d) => d.id), ['L4']);
   // New lines for the rest, a one-word row prefixed with its block.
   const created = [...put.values()].filter((l) => !doc.lines.some((o) => o.id === l.id)).map((l) => l.label);
   assert.ok(created.includes('Charges sociales'));
   assert.ok(created.includes('Dons'));
+});
+
+test('a ticket row of the sheet is compared, never a new line, where the tool reads its tarifs (2026-12-05)', () => {
+  const doc = emptyDoc();
+  doc.lines = [
+    line({ id: 'L1', label: 'Location de la salle', amount: 400, ext: ['c:location general > loc salle'] }),
+    line({ id: 'L6', side: 'p', poste: 'billet', label: 'Pass', mode: 'scen', scen: 'tarif:T1' }),
+    line({ id: 'LL', label: 'Lots du loto', mode: 'lien', link: { source: 'lots', useLinked: true } }),
+  ];
+  const plan = syncBudget(input(doc, [prevSheet()]));
+  const created = plan.put.filter((w) => w.kind === 'line' && !doc.lines.some((l) => l.id === w.data.id)).map((w) => (w.data as BudgetLine).label);
+  assert.ok(!created.some((l) => /billetterie pass/i.test(l)));
+  assert.ok(plan.report.some((s) => s.title.startsWith('Comparé') && s.items.some((i) => i.includes('Billetterie pass - 100'))));
+  // The tool's own linked line stays.
+  assert.ok(!plan.del.some((d) => d.id === 'LL'));
 });
 
 function journal(): Sheet {
